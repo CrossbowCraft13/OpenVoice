@@ -22,11 +22,11 @@ You can also type instead of talking, make OpenVoice your phone's assistant app,
 
 ## Install
 
-1. [Download OpenVoice 2.0.0](https://github.com/CrossbowCraft13/OpenVoice/releases/download/v2.0.0/OpenVoice-2.0.0.apk) (66 MB) and open it. Android asks you to allow installs from your browser.
+1. Download `OpenVoice-2.0.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
 2. Open OpenVoice and allow the microphone.
 3. Say "Hey OpenVoice" or tap the orange button.
 
-It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone since 2017 has. If you have the old 1.0.0-beta, uninstall it first. Every version is on the [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) page.
+It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone since 2017 has. If you have the old 1.0.0-beta, uninstall it first.
 
 **Screen control** needs one extra step on Android 13 and newer, because the app doesn't come from Google Play. When Android says the setting is restricted, open the app info page, tap the three dots, choose "Allow restricted settings", and try again.
 
