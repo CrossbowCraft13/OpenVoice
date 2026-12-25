@@ -13,6 +13,8 @@ if [ -f test.gguf ]; then
     adb push test.gguf /data/local/tmp/openvoice-test.gguf
     adb shell chmod 644 /data/local/tmp/openvoice-test.gguf
 fi
+# Slow emulators show "Pixel Launcher isn't responding" on top of the app under test.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c || true
 adb shell am instrument -w "$package.debug.test/androidx.test.runner.AndroidJUnitRunner" | tee "$results/tests.txt"
 adb logcat -d > "$results/logcat.txt" || true
@@ -50,14 +52,4 @@ wait_for "That&apos;s 60\\|That's 60"
 adb exec-out screencap -p > "$results/release.png"
 echo "The release build works."
 
-# TEMP: small previews in the log
-pip install -q pillow --break-system-packages || true
-python3 - <<'PY' || true
-import base64, glob, io
-from PIL import Image
-for f in glob.glob('device-results/**/*.png', recursive=True):
-    i = Image.open(f).convert('RGB'); i.thumbnail((540, 1200)); b = io.BytesIO(); i.save(b, 'JPEG', quality=60)
-    print('PREVIEW', f, base64.b64encode(b.getvalue()).decode())
-PY
-grep -E 'I OpenVoice|E OpenVoice|W OpenVoice|FATAL|AndroidRuntime: ' device-results/logcat.txt | head -60 || true
 grep -q '^OK (' "$results/tests.txt"
