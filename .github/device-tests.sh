@@ -14,7 +14,15 @@ if [ -f test.gguf ]; then
     adb shell chmod 644 /data/local/tmp/openvoice-test.gguf
 fi
 # Slow emulators show "Pixel Launcher isn't responding" on top of the app under test.
+# Android rereads this setting only when its configuration changes, so switch dark mode on and off.
 adb shell settings put global hide_error_dialogs 1
+adb shell cmd uimode night yes
+adb shell cmd uimode night no
+# Restarting the launcher closes a dialog that is already up.
+adb shell am force-stop com.google.android.apps.nexuslauncher
+adb shell input keyevent KEYCODE_HOME
+sleep 10
+adb shell dumpsys activity | grep -i mShowDialogs || true
 adb logcat -c || true
 adb shell am instrument -w "$package.debug.test/androidx.test.runner.AndroidJUnitRunner" | tee "$results/tests.txt"
 adb logcat -d > "$results/logcat.txt" || true
