@@ -26,7 +26,13 @@ adb shell dumpsys activity | grep -i mShowDialogs || true
 adb logcat -c || true
 adb shell am instrument -w "$package.debug.test/androidx.test.runner.AndroidJUnitRunner" | tee "$results/tests.txt"
 adb logcat -d > "$results/logcat.txt" || true
-adb root && sleep 3 && adb wait-for-device || true
+# Switching to root restarts the connection, whether or not the command reports success.
+adb root || true
+sleep 3
+for _ in $(seq 30); do
+    if timeout 10 adb shell true; then break; fi
+    sleep 2
+done
 adb pull "/sdcard/Android/data/$package.debug/files/screenshots" "$results/" || true
 
 # The release build goes through R8, which can break what works in a debug build.
