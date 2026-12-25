@@ -8,9 +8,9 @@
 
 ## Before Opening an Issue
 
-2. Search [existing issues](https://github.com/CrossbowCraft13/openvoice/issues) for similar problems
-3. Ensure you're running the latest version
-4. Check that your device meets the minimum requirements
+1. Search [existing issues](https://github.com/CrossbowCraft13/openvoice/issues) for similar problems
+2. Ensure you're running the latest version
+3. Check that your device meets the minimum requirements
 
 ## Getting Help
 
