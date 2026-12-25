@@ -59,5 +59,5 @@ for f in glob.glob('device-results/**/*.png', recursive=True):
     i = Image.open(f).convert('RGB'); i.thumbnail((540, 1200)); b = io.BytesIO(); i.save(b, 'JPEG', quality=60)
     print('PREVIEW', f, base64.b64encode(b.getvalue()).decode())
 PY
-grep -E 'E OpenVoice|W OpenVoice|FATAL|AndroidRuntime: ' device-results/logcat.txt | head -60 || true
+grep -E 'I OpenVoice|E OpenVoice|W OpenVoice|FATAL|AndroidRuntime: ' device-results/logcat.txt | head -60 || true
 grep -q '^OK (' "$results/tests.txt"

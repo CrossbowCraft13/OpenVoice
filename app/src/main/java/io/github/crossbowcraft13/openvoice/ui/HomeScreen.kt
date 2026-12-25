@@ -189,6 +189,6 @@ private fun TypeBox(onSend: (String) -> Unit) {
         shape = RoundedCornerShape(28.dp),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { send() }),
-        maxLines = 3,
+        singleLine = true,
     )
 }
