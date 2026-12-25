@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.0.0] — 2026-12-25
+
+Rewritten from scratch.
+
+### Added
+- A working voice loop: wake phrase, speech to text, action and spoken reply. In 1.0.0-beta the background service only showed a notification.
+- Speech models inside the APK, so voice works right after installing.
+- Commands for apps, timers, alarms, calls, messages, media, volume, flashlight, search, navigation and settings, including several in one sentence.
+- Screen control by voice: tap, type, scroll and read.
+- Encrypted memory with a screen to see and delete it.
+- Optional on-device language models, or your own GGUF file.
+- A conversation screen with text input.
+
+### Changed
+- Replies use the phone's own offline voice in place of Piper.
+- Releases are published from version tags, not on every merge.
+
+### Removed
+- Knowledge graph, vector store, OCR, vision, planner and developer console. They were not connected to anything the user could reach.
+- 32-bit ARM support.
+
 ## [1.0.0-beta] — 2026-07-29
 
 ### Added

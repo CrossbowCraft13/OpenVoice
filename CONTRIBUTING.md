@@ -28,9 +28,9 @@ Enhancement suggestions are tracked as GitHub issues. When creating one:
 - **Explain why this enhancement would be useful**
 - **List any alternative solutions you've considered**
 
-### Adding a New Skill/Plugin
+### Adding a Skill
 
-See [Plugin Development Guide](docs/developer/plugin-development.md).
+See [Adding a skill](docs/skills.md).
 
 ### Improving Documentation
 
@@ -38,97 +38,25 @@ Documentation improvements are always welcome. You can edit documentation files 
 
 ## Development Process
 
-### Setting Up the Development Environment
-
-1. Install Android Studio Hedgehog (2023.1.1) or later.
-2. In SDK Manager install Android SDK Platform 35, Android SDK Build-Tools, NDK 25+, and CMake 3.22.1.
-3. Use Java 17. Android Studio includes a compatible JDK; command-line builds require `JAVA_HOME` to point to JDK 17.
-4. Clone the repository and open it in Android Studio.
-5. Run the read-only prerequisite check:
-   ```bash
-   ./scripts/check-environment.sh
-   ```
-6. Wait for Gradle sync to complete, then build with `./gradlew assembleDebug`.
-
-### Building from Source
-
-```bash
-# Debug build
-./gradlew assembleDebug
-
-# Release build
-./gradlew assembleRelease
-
-# Run unit tests
-./gradlew testDebugUnitTest
-
-# Run instrumentation tests
-./gradlew connectedDebugAndroidTest
-
-# Run lint
-./gradlew lint
-
-```
-
-### Project Structure
-
-```
-OpenVoice/
-├── app/                          # Android application module
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/example/openvoice/
-│   │   │   │   ├── ai/           # AI Runtime & Inference
-│   │   │   │   ├── audio/        # Audio capture
-│   │   │   │   ├── vad/          # Voice activity detection
-│   │   │   │   ├── wakeword/     # Wake word detection
-│   │   │   │   ├── stt/          # Speech-to-text
-│   │   │   │   ├── tts/          # Text-to-speech
-│   │   │   │   ├── intent/       # Intent classification
-│   │   │   │   ├── router/       # Capability routing
-│   │   │   │   ├── operator/     # Android operators
-│   │   │   │   ├── pipeline/     # Voice pipeline
-│   │   │   │   ├── accessibility/ # Accessibility automation
-│   │   │   │   ├── perception/   # Screen understanding
-│   │   │   │   ├── memory/       # Memory & knowledge graph
-│   │   │   │   ├── planner/      # Planning & execution
-│   │   │   │   ├── task/         # Task blackboard
-│   │   │   │   ├── service/      # Background services
-│   │   │   │   ├── developer/    # Developer console
-│   │   │   │   ├── system/       # System integration
-│   │   │   │   ├── ui/           # Compose UI
-│   │   │   │   ├── di/           # Dependency injection
-│   │   │   │   └── util/         # Utilities
-│   │   │   └── cpp/              # Native JNI code
-│   │   ├── test/                 # Unit tests
-│   │   └── androidTest/          # Instrumentation tests
-│   ├── build.gradle.kts
-│   └── CMakeLists.txt
-├── build.gradle.kts
-├── settings.gradle.kts
-├── gradle.properties
-├── gradle/wrapper/                 # Gradle 8.6 wrapper metadata
-└── scripts/check-environment.sh    # Read-only prerequisite check
-```
+See [Building OpenVoice](docs/building.md) for setup, tests and releases, and [How OpenVoice works](docs/how-it-works.md) for where things are.
 
 ### Branch Organization
 
 - `main` — Stable, release-ready code
-- `develop` — Integration branch for features
-- `feature/*` — Feature branches (branch from `develop`)
+- `feature/*` — Feature branches (branch from `main`)
 - `fix/*` — Bug fix branches
 - `release/*` — Release preparation branches
 
 ### Pull Request Process
 
 1. Fork the repository
-2. Create a feature branch from `develop`
+2. Create a feature branch from `main`
 3. Make your changes
 4. Write or update tests as needed
 5. Run all tests locally
 6. Ensure lint passes
 7. Update documentation if needed
-8. Submit a pull request to `develop`
+8. Submit a pull request to `main`
 
 ### PR Requirements
 
@@ -151,8 +79,6 @@ OpenVoice/
 
 ### Testing Standards
 
-Before submitting changes, run `./scripts/check-environment.sh` so missing Java, SDK, NDK, CMake, or Gradle prerequisites are reported clearly.
-
 - Unit tests for all business logic
 - Instrumentation tests for UI and integration
 - Performance benchmarks for critical paths
@@ -164,7 +90,6 @@ Before submitting changes, run `./scripts/check-environment.sh` so missing Java,
 - Open a [Discussion](https://github.com/CrossbowCraft13/openvoice/discussions)
 - Join our community chat
 - Check the [Documentation](docs/)
-- Read the [FAQ](docs/user/faq.md)
 
 ## Recognition
 

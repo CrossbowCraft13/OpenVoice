@@ -1,122 +1,71 @@
-import org.gradle.testing.jacoco.tasks.JacocoReport
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
-
-// ---------------------------------------------------------------------------
-// Release signing — LOCAL ONLY.
-// keystore.properties (gitignored) holds the signing credentials for local
-// builds. CI creates the same file from repository secrets (SIGNING_KEY,
-// KEY_ALIAS, KEY_STORE_PASSWORD, KEY_PASSWORD) before building, so both the
-// release APK and AAB come out signed directly from Gradle. When the file is
-// absent, the release build type has no signingConfig.
-// ---------------------------------------------------------------------------
-val keystorePropertiesFile = rootProject.file("keystore.properties")
-val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
-        keystorePropertiesFile.inputStream().use { load(it) }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Versioning — SINGLE SOURCE OF TRUTH is the VERSION file at the repo root
-// (format: X.Y.Z or X.Y.Z-suffix, e.g. 1.0.1-beta). The auto-release workflow
-// bumps it on every merge to main. versionCode is derived so it stays
-// monotonic with the version name (major*10000 + minor*100 + patch).
-// ---------------------------------------------------------------------------
-val appVersionName = rootProject.file("VERSION")
-    .takeIf { it.exists() }
-    ?.readText()
-    ?.trim()
-    ?.takeIf { it.isNotEmpty() }
-    ?: "1.0.0-beta"
-
-val appVersionCode = run {
-    val parts = appVersionName.substringBefore("-").split(".")
-    val major = parts.getOrNull(0)?.toIntOrNull() ?: 0
-    val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
-    val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
-    major * 10000 + minor * 100 + patch
-}
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("com.google.dagger.hilt.android")
-    id("org.jetbrains.kotlin.kapt")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Signing details live outside Git. CI writes this file from repository secrets.
+val signing = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
 
 android {
     namespace = "io.github.crossbowcraft13.openvoice"
-    compileSdk = 35
-    ndkVersion = "25.2.9519653"
+    compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "io.github.crossbowcraft13.openvoice"
         minSdk = 26
-        targetSdk = 35
-        versionCode = appVersionCode
-        versionName = appVersionName
-
+        targetSdk = 36
+        versionCode = 20000
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        vectorDrawables {
-            useSupportLibrary = true
-        }
-
-        // NDK configuration for whisper.cpp JNI
         externalNativeBuild {
             cmake {
-                cppFlags += "-std=c++17"
-                arguments += "-DANDROID_STL=c++_shared"
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release")
             }
         }
     }
 
     signingConfigs {
-        create("release") {
-            keyAlias = keystoreProperties.getProperty("keyAlias")
-            keyPassword = keystoreProperties.getProperty("keyPassword")
-            storeFile = keystoreProperties.getProperty("storeFile")?.let { rootProject.file(it) }
-            storePassword = keystoreProperties.getProperty("storePassword")
+        if (!signing.isEmpty) create("release") {
+            storeFile = rootProject.file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
         }
     }
 
     buildTypes {
         debug {
-            isDebuggable = true
-            isMinifyEnabled = false
             applicationIdSuffix = ".debug"
-            enableUnitTestCoverage = true
-            enableAndroidTestCoverage = true
-            // Debug builds also target x86_64 so the local/CI emulator can load
-            // the REAL llama.cpp library and run real inference (see
-            // NativeSmokeTest). Release keeps shipping arm ABIs only.
-            externalNativeBuild {
-                cmake {
-                    abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-                }
-            }
+            // x86_64 is for the emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            val forEmulator = project.hasProperty("emulatorAbi")
+            signingConfig = signingConfigs.findByName("release") ?: if (forEmulator) signingConfigs.getByName("debug") else null
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // -PemulatorAbi=true adds x86_64 so the release build itself can be tried on an emulator.
+            ndk {
+                abiFilters += "arm64-v8a"
+                if (forEmulator) abiFilters += "x86_64"
+            }
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     buildFeatures {
@@ -124,212 +73,166 @@ android {
         buildConfig = true
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.10"
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // Already dense, and the speech library maps them straight from the APK.
+        noCompress += listOf("onnx", "ort")
     }
 
     packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            excludes += "/META-INF/DEPENDENCIES"
-            excludes += "/META-INF/LICENSE"
-            excludes += "/META-INF/LICENSE.txt"
+        jniLibs {
+            // llama.cpp looks for its processor-specific libraries in a real folder.
+            useLegacyPackaging = true
+            excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+            pickFirsts += "**/libc++_shared.so"
         }
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
-    // NDK/CMake configuration for native code
-    externalNativeBuild {
-        cmake {
-            path = file("CMakeLists.txt")
-            version = "3.22.1"
-        }
+    // Android's Log does nothing in unit tests.
+    testOptions.unitTests.isReturnDefaultValues = true
+
+    lint {
+        abortOnError = true
+        disable += listOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        allWarningsAsErrors.set(true)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Speech library and models. Too big for Git, so they are downloaded once and checked by hash.
+// ---------------------------------------------------------------------------------------------
+
+@CacheableTask
+abstract class FetchSpeech : DefaultTask() {
+    /** URL to SHA-256. */
+    @get:Input abstract val downloads: MapProperty<String, String>
+
+    @get:Internal abstract val cache: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    fun fetch(url: String): File {
+        val expected = downloads.get().getValue(url)
+        val file = cache.get().asFile.apply { mkdirs() }.resolve(url.substringAfterLast('/'))
+        if (file.exists() && sha256(file) == expected) return file
+        logger.lifecycle("Downloading $url")
+        val partial = File(file.path + ".part")
+        URI(url).toURL().openStream().use { input -> partial.outputStream().use(input::copyTo) }
+        val actual = sha256(partial)
+        check(actual == expected) { "$url has hash $actual, expected $expected" }
+        partial.copyTo(file, overwrite = true)
+        partial.delete()
+        return file
     }
 
-    // Configure source sets
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            generateSequence { input.read(buffer).takeIf { it >= 0 } }.forEach { digest.update(buffer, 0, it) }
         }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+abstract class FetchSpeechLibrary : FetchSpeech() {
+    @TaskAction
+    fun run() {
+        for (url in downloads.get().keys) fetch(url).copyTo(output.get().file("sherpa-onnx.aar").asFile, overwrite = true)
+    }
+}
+
+abstract class FetchSpeechModels @Inject constructor(
+    private val archives: ArchiveOperations,
+    private val files: FileSystemOperations,
+) : FetchSpeech() {
+    @TaskAction
+    fun run() {
+        val root = output.get().asFile.apply { deleteRecursively() }.resolve("speech").apply { mkdirs() }
+        for (url in downloads.get().keys) {
+            val file = fetch(url)
+            when {
+                "vad" in file.name -> file.copyTo(root.resolve("vad.onnx"))
+                "kws" in file.name -> unpack(file, root.resolve("wake")) { name ->
+                    when {
+                        name == "tokens.txt" -> name
+                        name.endsWith(".int8.onnx") -> name.substringBefore('-') + ".onnx"
+                        else -> null
+                    }
+                }
+                else -> unpack(file, root.resolve("asr")) { name -> name.takeIf { it.endsWith(".ort") || it == "tokens.txt" } }
+            }
+        }
+        // "HEY OPEN VOICE" in the subword units of the wake model.
+        root.resolve("wake/keywords.txt").writeText("▁HE Y ▁O P EN ▁ VO IC E @HEY_OPENVOICE\n")
     }
 
-    // Note: AGP 8.x removed the unitTests jacoco { includeNoLocationClasses }
-    // DSL — AGP 8 handles no-location Kotlin classes internally, so the
-    // coverage flags above are all that is needed.
+    private fun unpack(archive: File, into: File, rename: (String) -> String?) {
+        files.copy {
+            from(archives.tarTree(archives.bzip2(archive)))
+            into(into)
+            includeEmptyDirs = false
+            eachFile {
+                val name = if (relativePath.segments.size == 2) rename(name) else null
+                if (name == null) exclude() else relativePath = RelativePath(true, name)
+            }
+        }
+    }
+}
+
+val sherpa = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+val speechCache = File(gradle.gradleUserHomeDir, "openvoice-speech")
+
+val fetchSpeechLibrary = tasks.register<FetchSpeechLibrary>("fetchSpeechLibrary") {
+    downloads.put("$sherpa/v2.0.4/sherpa-onnx-2.0.4.aar", "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc")
+    cache.set(speechCache)
+    output.set(layout.buildDirectory.dir("speech-library"))
+}
+
+val fetchSpeechModels = tasks.register<FetchSpeechModels>("fetchSpeechModels") {
+    downloads.put("$sherpa/asr-models/silero_vad.int8.onnx", "c36d490aff5ab924ca6c7aeec4d8f6bd3d22db6fa17611b9c5b17eae58ac3a20")
+    downloads.put(
+        "$sherpa/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+        "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
+    )
+    downloads.put(
+        "$sherpa/asr-models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2",
+        "9ec31b342d8fa3240c3b81b8f82e1cf7e3ac467c93ca5a999b741d5887164f8d",
+    )
+    cache.set(speechCache)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(fetchSpeechModels, FetchSpeechModels::output)
+    }
 }
 
 dependencies {
-    // Core Android
-    implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.core:core-splashscreen:1.0.1")
-    implementation("androidx.activity:activity-compose:1.8.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-service:2.7.0")
+    implementation(files(fetchSpeechLibrary.map { it.output.file("sherpa-onnx.aar") }))
 
-    // Compose BOM
-    implementation(platform("androidx.compose:compose-bom:2024.01.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.material:material-icons-core")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
-    // Navigation
-    implementation("androidx.navigation:navigation-compose:2.7.7")
-
-    // Hilt - Dependency Injection
-    implementation("com.google.dagger:hilt-android:2.50")
-    kapt("com.google.dagger:hilt-android-compiler:2.50")
-    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
-    implementation("androidx.hilt:hilt-work:1.2.0")
-    kapt("androidx.hilt:hilt-compiler:1.2.0")
-
-    // Room - Local Database
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
-
-    // DataStore - Preferences
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
-
-    // Security - Encryption
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("androidx.security:security-app-authenticator:1.0.0-beta01")
-    implementation("androidx.biometric:biometric:1.2.0-alpha05")
-
-    // WorkManager - Background Tasks
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
-    implementation("androidx.work:work-rxjava2:2.9.0")
-
-    // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2")
-
-    // Wake word and VAD inference use ONNX Runtime below; no TensorFlow Lite
-    // APIs are used by the current Android sources.
-
-    // ONNX Runtime - Piper TTS & Silero VAD
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.16.3")
-
-    // Audio processing utilities
-
-    // Logging
-    implementation("com.jakewharton.timber:timber:5.0.1")
-
-    // Testing
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
-    testImplementation("androidx.arch.core:core-testing:2.2.0")
-    testImplementation("com.google.truth:truth:1.1.3")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 
-    androidTestImplementation("androidx.test.ext:junit:1.1.5")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
-    androidTestImplementation("androidx.test.espresso:espresso-intents:3.5.1")
-    androidTestImplementation("androidx.test.espresso:espresso-contrib:3.5.1")
-    androidTestImplementation("androidx.test:runner:1.5.0")
-    androidTestImplementation("androidx.test:rules:1.5.0")
-    androidTestImplementation("com.google.truth:truth:1.1.3")
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
-
-    // Compose UI testing
-    androidTestImplementation(platform("androidx.compose:compose-bom:2024.01.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-}
-
-// Hilt annotation processing
-kapt {
-    correctErrorTypes = true
-}
-
-// ---------------------------------------------------------------------------
-// JaCoCo coverage report tasks
-// ---------------------------------------------------------------------------
-// Coverage artifacts:
-//   - unit tests:  build/outputs/unit_test_code_coverage/debugUnitTest/*.exec
-//   - instrumented: build/outputs/code_coverage/debugAndroidTest/connected/**/*.ec
-// The merged report (jacocoFullReport) combines both so the overall number
-// reflects unit + on-device coverage. Generated code (Hilt/Dagger/Room,
-// R, BuildConfig) is excluded from the metric.
-
-// NOTE: these report tasks deliberately do NOT apply the org.gradle.jacoco plugin.
-// AGP creates the jacocoAgent/jacocoAnt configurations itself whenever the
-// enableUnitTestCoverage / enableAndroidTestCoverage flags above are on, so the
-// JacocoReport task types resolve from the bundled Gradle distribution. Do not
-// remove those flags without also re-testing jacocoFullReport.
-
-val jacocoExcludedClasses = listOf(
-    "**/R.class",
-    "**/R\$*.class",
-    "**/BuildConfig.*",
-    "**/Hilt_*.class",
-    "**/*_HiltModules*.class",
-    "**/*_Factory.class",
-    "**/*_MembersInjector.class",
-    "**/*_GeneratedInjector.class",
-    "**/*_HiltComponents*.class",
-    "**/Dagger*.class",
-    "**/*_Impl*.class",
-)
-
-// AGP's ASM coverage transform is the runtime class source for both the JVM
-// and on-device coverage agents. Using the pre-transform Kotlin output works
-// for most classes but produces CRC mismatches for Hilt-transformed entrypoints
-// (MainActivity, AssistantService, and OpenVoiceApplication).
-val jacocoClassDirs = fileTree(
-    layout.buildDirectory.dir("intermediates/classes/debug/transformDebugClassesWithAsm/dirs")
-) {
-    exclude(jacocoExcludedClasses)
-}
-
-val jacocoSourceDirs = files("src/main/java")
-
-// Execution data produced by the coverage-instrumented test runs.
-val jacocoUnitExec = fileTree(layout.buildDirectory.dir("outputs/unit_test_code_coverage/debugUnitTest")) {
-    include("*.exec")
-}
-val jacocoAndroidTestEc = fileTree(layout.buildDirectory.dir("outputs/code_coverage/debugAndroidTest/connected")) {
-    include("**/*.ec")
-}
-
-fun org.gradle.testing.jacoco.tasks.JacocoReport.configureJacocoReport(desc: String) {
-    group = "verification"
-    description = desc
-    classDirectories.from(jacocoClassDirs)
-    sourceDirectories.from(jacocoSourceDirs)
-    reports {
-        html.required.set(true)
-        xml.required.set(true)
-        csv.required.set(false)
-    }
-}
-
-tasks.register<JacocoReport>("jacocoUnitTestReport") {
-    configureJacocoReport("JaCoCo coverage report from local unit tests only.")
-    dependsOn("testDebugUnitTest")
-    executionData.from(jacocoUnitExec)
-}
-
-tasks.register<JacocoReport>("jacocoAndroidTestReport") {
-    configureJacocoReport("JaCoCo coverage report from instrumented tests on device/emulator only.")
-    dependsOn("connectedDebugAndroidTest")
-    executionData.from(jacocoAndroidTestEc)
-    onlyIf("no .ec coverage files were produced by connectedDebugAndroidTest") {
-        jacocoAndroidTestEc.files.isNotEmpty()
-    }
-}
-
-tasks.register<JacocoReport>("jacocoFullReport") {
-    configureJacocoReport("Merged JaCoCo coverage report (unit + instrumented tests).")
-    dependsOn("testDebugUnitTest")
-    dependsOn("connectedDebugAndroidTest")
-    executionData.from(jacocoUnitExec, jacocoAndroidTestEc)
-    onlyIf("both unit (.exec) and instrumented (.ec) execution data must exist " +
-        "so the merged report is never a silent unit-only number") {
-        jacocoUnitExec.files.isNotEmpty() && jacocoAndroidTestEc.files.isNotEmpty()
-    }
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
 }

@@ -1,0 +1,441 @@
+package io.github.crossbowcraft13.openvoice.assistant
+
+import android.util.Log
+import io.github.crossbowcraft13.openvoice.Settings
+import io.github.crossbowcraft13.openvoice.actions.Contact
+import io.github.crossbowcraft13.openvoice.actions.Phone
+import io.github.crossbowcraft13.openvoice.actions.PhoneException
+import io.github.crossbowcraft13.openvoice.command.Calculator
+import io.github.crossbowcraft13.openvoice.command.ClockTime
+import io.github.crossbowcraft13.openvoice.command.Command
+import io.github.crossbowcraft13.openvoice.command.CommandParser
+import io.github.crossbowcraft13.openvoice.command.MediaKey
+import io.github.crossbowcraft13.openvoice.command.SettingsPage
+import io.github.crossbowcraft13.openvoice.command.SystemAction
+import io.github.crossbowcraft13.openvoice.command.VolumeChange
+import io.github.crossbowcraft13.openvoice.llm.ChatMessage
+import io.github.crossbowcraft13.openvoice.llm.LanguageModels
+import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
+import io.github.crossbowcraft13.openvoice.memory.MemoryStore
+import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
+import io.github.crossbowcraft13.openvoice.skill.Skill
+import io.github.crossbowcraft13.openvoice.speech.Speaker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+enum class Phase { OFF, WAITING, LISTENING, THINKING, SPEAKING }
+
+data class Line(val id: Long, val fromUser: Boolean, val text: String)
+
+/** Takes what the user said or typed, does it, and replies. */
+class Assistant(
+    private val settings: Settings,
+    private val memory: MemoryStore,
+    private val phone: Phone,
+    private val speaker: Speaker,
+    private val llama: LlamaEngine,
+    private val models: LanguageModels,
+    private val skills: List<Skill>,
+    private val scope: CoroutineScope,
+) {
+    private val conversation = MutableStateFlow<List<Line>>(emptyList())
+    val lines: StateFlow<List<Line>> = conversation
+    val phase = MutableStateFlow(Phase.OFF)
+
+    /** Set while OpenVoice waits for the answer to its own question. */
+    private val openQuestion = MutableStateFlow<Question?>(null)
+    val question: StateFlow<Question?> = openQuestion
+
+    sealed interface Question {
+        /** What is still to be done once the question is settled. */
+        val rest: List<Command>
+
+        data class SendThis(val to: Contact, val body: String, override val rest: List<Command>) : Question
+        data class CallThem(val who: Contact, override val rest: List<Command>) : Question
+        data class WhatToSay(val who: String, override val rest: List<Command>) : Question
+    }
+
+    private val busy = Mutex()
+    private var nextId = 0L
+    private var lastReply = ""
+
+    /** For text typed in the app. */
+    fun submit(text: String) = scope.launch { handle(text) }
+
+    fun clearConversation() {
+        conversation.value = emptyList()
+        openQuestion.value = null
+    }
+
+    fun dropQuestion() {
+        openQuestion.value = null
+    }
+
+    suspend fun handle(text: String) = busy.withLock {
+        val before = phase.value
+        addLine(true, text)
+        phase.value = Phase.THINKING
+        try {
+            withContext(Dispatchers.Default) { respond(text) }
+            speaker.awaitSilence()
+        } finally {
+            // The voice loop sets the next phase itself.
+            if (before == Phase.OFF || before == Phase.WAITING) phase.value = before
+        }
+    }
+
+    private suspend fun respond(text: String) {
+        val asked = openQuestion.value
+        openQuestion.value = null
+        val commands = CommandParser.parse(text)
+        val answer = commands.singleOrNull()
+        val replies = mutableListOf<String>()
+        val todo: List<Command> = when {
+            asked == null -> commands
+            answer == Command.No -> {
+                say("Okay, never mind.")
+                return
+            }
+            asked is Question.WhatToSay -> listOf(Command.SendMessage(asked.who, text.trim().trimEnd('.'))) + asked.rest
+            answer == Command.Yes -> {
+                replies += attempt {
+                    when (asked) {
+                        is Question.SendThis -> send(asked.to, asked.body)
+                        is Question.CallThem -> call(asked.who)
+                        is Question.WhatToSay -> null
+                    }
+                }.orEmpty()
+                asked.rest
+            }
+            else -> commands // The user moved on to something else.
+        }
+        if (todo.isEmpty() && replies.isEmpty()) {
+            say("Sorry, I didn't catch that.")
+            return
+        }
+        for ((i, command) in todo.withIndex()) {
+            if (command is Command.Ask) {
+                if (replies.isNotEmpty()) say(replies.joinToString(" "))
+                replies.clear()
+                answer(command.text)
+            } else {
+                attempt { execute(command, todo.drop(i + 1)) }?.let { replies += it }
+            }
+            if (openQuestion.value != null) break
+        }
+        say(replies.filter { it.isNotEmpty() }.joinToString(" "))
+    }
+
+    private suspend fun attempt(action: suspend () -> String?): String? = try {
+        action()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: PhoneException) {
+        e.message
+    } catch (e: Exception) {
+        Log.e("OpenVoice", "Command failed", e)
+        "Sorry, something went wrong with that."
+    }
+
+    /** Does [command] and returns what to say about it. */
+    private suspend fun execute(command: Command, rest: List<Command>): String? {
+        if (command.isPrivate && phone.isLocked()) throw PhoneException("Please unlock your phone first.")
+        return when (command) {
+            is Command.OpenApp -> "Opening ${phone.openApp(command.name)}."
+            is Command.SetTimer -> {
+                phone.setTimer(command.seconds)
+                "Timer set for ${speakDuration(command.seconds)}."
+            }
+            is Command.SetAlarm -> {
+                val time = nextOccurrence(command.time, LocalTime.now())
+                phone.setAlarm(time)
+                "Alarm set for ${speakTime(LocalTime.of(time.hour, time.minute))}."
+            }
+            Command.ShowAlarms -> {
+                phone.showAlarms()
+                "Here are your alarms."
+            }
+            is Command.ChangeVolume -> {
+                phone.changeVolume(command.change)
+                when (command.change) {
+                    VolumeChange.UP -> "Volume up."
+                    VolumeChange.DOWN -> "Volume down."
+                    VolumeChange.MUTE -> "Muted."
+                    VolumeChange.UNMUTE -> "Sound is back on."
+                }
+            }
+            is Command.SetVolume -> {
+                phone.setVolume(command.percent)
+                "Volume at ${command.percent} percent."
+            }
+            is Command.Flashlight -> {
+                phone.setFlashlight(command.on)
+                if (command.on) "Flashlight on." else "Flashlight off."
+            }
+            is Command.Media -> {
+                phone.pressMediaKey(command.key)
+                if (command.key == MediaKey.PAUSE) "Paused." else "Okay."
+            }
+            is Command.PlayMusic -> {
+                phone.playFromSearch(command.query)
+                "Playing ${command.query}."
+            }
+            is Command.Call -> {
+                val contact = phone.findContact(command.who)
+                if (!settings.current.confirmMessages) return call(contact)
+                openQuestion.value = Question.CallThem(contact, rest)
+                "Call ${contact.name}?"
+            }
+            is Command.SendMessage -> prepareMessage(command, rest)
+            is Command.WebSearch -> {
+                phone.searchWeb(command.query)
+                "Here's what the web says about ${command.query}."
+            }
+            is Command.Navigate -> {
+                phone.navigate(command.place)
+                "Here's the way to ${command.place}."
+            }
+            is Command.OpenSettings -> {
+                phone.openSettings(command.page)
+                // Android does not let apps switch these themselves.
+                if (command.page == SettingsPage.WIFI || command.page == SettingsPage.BLUETOOTH || command.page == SettingsPage.LOCATION) {
+                    "Here's the switch."
+                } else "Opening settings."
+            }
+
+            is Command.System -> {
+                screen().perform(command.action)?.let { throw PhoneException(it) }
+                when (command.action) {
+                    SystemAction.SCREENSHOT -> "Screenshot taken."
+                    SystemAction.NOTIFICATIONS -> "Here are your notifications."
+                    else -> "Okay."
+                }
+            }
+            is Command.Tap ->
+                if (screen().tap(command.label)) "Done." else "I can't see ${command.label} on the screen."
+            is Command.Scroll -> if (screen().scroll(command.direction)) "" else "I couldn't scroll here."
+            is Command.TypeText ->
+                if (screen().type(command.text)) "Typed." else "I can't see a place to type."
+            Command.ReadScreen -> describeScreen(screen().readScreen())
+
+            is Command.Remember -> {
+                memory.add(command.fact, System.currentTimeMillis())
+                "Okay, I'll remember that."
+            }
+            is Command.Forget -> {
+                val found = memory.search(command.query).firstOrNull() ?: return "I don't have anything saved about that."
+                memory.delete(found.id)
+                "Forgotten: ${MemoryStore.toSecondPerson(found.text)}."
+            }
+            Command.ListMemories -> memory.memories.value.let { all ->
+                if (all.isEmpty()) "You haven't asked me to remember anything yet."
+                else "I remember: " + all.takeLast(8).joinToString(". ") { MemoryStore.toSecondPerson(it.text) } + "."
+            }
+
+            Command.TellTime -> "It's ${speakTime(LocalTime.now())}."
+            Command.TellDate -> "It's ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}."
+            Command.TellBattery -> phone.battery().let { (percent, charging) ->
+                "Your battery is at $percent percent" + if (charging) " and charging." else "."
+            }
+            is Command.Calculate -> "That's ${Calculator.format(command.result)}."
+            Command.Help -> HELP + skills.joinToString("") { " ${it.example}." }
+            Command.Repeat -> lastReply.ifEmpty { "I haven't said anything yet." }
+            Command.Yes, Command.No -> "Okay."
+            is Command.Ask -> null
+        }
+    }
+
+    private val Command.isPrivate: Boolean
+        get() = this is Command.Call || this is Command.SendMessage || this is Command.Tap || this is Command.TypeText ||
+            this is Command.Forget || this == Command.ReadScreen || this == Command.ListMemories || this == Command.Repeat
+
+    private fun screen(): ScreenControlService = ScreenControlService.instance
+        ?: throw PhoneException("Turn on screen control for OpenVoice in its settings, then I can do that.")
+
+    private fun prepareMessage(command: Command.SendMessage, rest: List<Command>): String {
+        val contact = phone.findContact(command.who)
+        val body = command.body ?: run {
+            openQuestion.value = Question.WhatToSay(command.who, rest)
+            return "What should I say to ${contact.name}?"
+        }
+        val text = body.replaceFirstChar { it.uppercase() }
+        // Without SMS permission the messaging app opens, and the user presses send there.
+        if (!settings.current.confirmMessages || !phone.has(android.Manifest.permission.SEND_SMS)) return send(contact, text)
+        openQuestion.value = Question.SendThis(contact, text, rest)
+        return "Send \"$text\" to ${contact.name}?"
+    }
+
+    private fun send(to: Contact, body: String): String {
+        if (phone.isLocked()) throw PhoneException("Please unlock your phone first.")
+        return if (phone.sendMessage(to, body)) "Message sent to ${to.name}." else "Your message to ${to.name} is ready to send."
+    }
+
+    private fun call(contact: Contact): String {
+        phone.call(contact)
+        return "Calling ${contact.name}."
+    }
+
+    private fun describeScreen(items: List<String>): String {
+        if (items.isEmpty()) return "I can't read any text on this screen."
+        val text = StringBuilder("On the screen: ")
+        for (item in items) {
+            if (text.length > 500) return text.append("and more.").toString()
+            text.append(item.take(160).trimEnd('.')).append(". ")
+        }
+        return text.trim().toString()
+    }
+
+    /** Questions: first the user's own notes, then skills, then the language model. */
+    private suspend fun answer(text: String) {
+        val locked = phone.isLocked()
+        val known = memory.search(text)
+        if (known.isNotEmpty()) {
+            say(if (locked) "Please unlock your phone first." else MemoryStore.toSecondPerson(known.first().text) + ".")
+            return
+        }
+        for (skill in skills) {
+            attempt { skill.answer(text) }?.let {
+                say(it)
+                return
+            }
+        }
+        val model = models.active
+        if (model == null) {
+            say("I can't answer that yet. Add a language model in settings and I can, without going online.")
+            return
+        }
+        try {
+            chat(model, locked)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("OpenVoice", "The language model failed", e)
+            say("${e.message ?: "The language model failed"}.")
+        }
+    }
+
+    private suspend fun chat(model: java.io.File, locked: Boolean) = coroutineScope {
+        val facts = if (locked) emptyList() else memory.memories.value.takeLast(12)
+        val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d yyyy, h:mm a"))
+        val prompt = buildString {
+            append("You are OpenVoice, a friendly voice assistant that runs entirely on the user's phone, without internet. ")
+            append("Your answers are read aloud, so use one to three short plain sentences without lists or symbols. ")
+            append("If you are not sure, say so. It is $now.")
+            if (facts.isNotEmpty()) append(" The user told you: ").append(facts.joinToString("; ") { it.text }).append('.')
+        }
+        val history = conversation.value.takeLast(7).dropWhile { !it.fromUser }
+            .map { ChatMessage(if (it.fromUser) "user" else "assistant", it.text.take(600)) }
+
+        val pieces = Channel<String>(Channel.UNLIMITED)
+        launch {
+            try {
+                llama.chat(model, listOf(ChatMessage("system", prompt)) + history) { pieces.trySend(it) }
+                pieces.close()
+            } catch (e: Exception) {
+                pieces.close(e)
+            }
+        }
+        val line = addLine(false, "")
+        val reply = ReplyText()
+        try {
+            for (piece in pieces) {
+                val sentence = reply.add(piece)
+                updateLine(line, reply.shown)
+                if (sentence.isNotEmpty()) speak(sentence)
+            }
+        } finally {
+            if (reply.shown.isBlank()) conversation.update { all -> all.filter { it.id != line } }
+        }
+        speak(reply.finish())
+        lastReply = reply.shown
+        if (reply.shown.isBlank()) say("I don't have an answer to that.")
+    }
+
+    private suspend fun say(text: String) {
+        if (text.isBlank()) return
+        addLine(false, text)
+        lastReply = text
+        speak(text)
+    }
+
+    private suspend fun speak(text: String) {
+        if (text.isBlank() || !settings.current.speakReplies) return
+        phase.value = Phase.SPEAKING
+        speaker.enqueue(text, settings.current.speechRate)
+    }
+
+    private fun addLine(fromUser: Boolean, text: String): Long {
+        val id = synchronized(this) { nextId++ }
+        conversation.update { (it + Line(id, fromUser, text)).takeLast(200) }
+        return id
+    }
+
+    private fun updateLine(id: Long, text: String) =
+        conversation.update { all -> all.map { if (it.id == id) it.copy(text = text) else it } }
+
+    companion object {
+        private const val HELP = "You can say things like: Open YouTube. Set a timer for ten minutes. Text Mom I'm on my way. " +
+            "Turn on the flashlight. Remember that my locker code is 1 2 3 4. What's on my screen? Scroll down."
+
+        /** Without am or pm, the user means whichever comes next. */
+        fun nextOccurrence(time: ClockTime, now: LocalTime): ClockTime {
+            if (time.explicit) return time
+            val hours = listOf(time.hour % 12, time.hour % 12 + 12)
+            val minutesNow = now.hour * 60 + now.minute
+            val hour = hours.minBy { ((it * 60 + time.minute - minutesNow - 1) + 2 * 1440) % 1440 }
+            return ClockTime(hour, time.minute)
+        }
+
+        fun speakTime(time: LocalTime): String = time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+
+        fun speakDuration(seconds: Int): String {
+            val parts = listOf(seconds / 3600 to "hour", seconds % 3600 / 60 to "minute", seconds % 60 to "second")
+                .filter { it.first > 0 }.map { (n, unit) -> "$n $unit" + if (n == 1) "" else "s" }
+            return if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+        }
+    }
+}
+
+/** Collects streamed text, hands it out sentence by sentence, and hides a model's private reasoning. */
+class ReplyText {
+    private val raw = StringBuilder()
+    private var spoken = 0
+
+    val shown: String
+        get() {
+            val text = raw.toString().trimStart()
+            if (!text.startsWith("<think>")) return if ("<think>".startsWith(text)) "" else text.trimEnd()
+            return text.substringAfter("</think>", "").trim()
+        }
+
+    /** Adds [piece] and returns any sentences that are now complete. */
+    fun add(piece: String): String {
+        raw.append(piece)
+        val end = Regex("[.!?](?=\\s)|\\n").findAll(shown, spoken.coerceAtMost(shown.length)).lastOrNull()?.range?.last
+            ?: return ""
+        return cut(end + 1)
+    }
+
+    fun finish(): String = cut(shown.length)
+
+    private fun cut(end: Int): String {
+        val text = shown
+        val from = spoken.coerceAtMost(end)
+        spoken = end
+        return text.substring(from, end).replace(Regex("[*_#`]"), "").trim()
+    }
+}

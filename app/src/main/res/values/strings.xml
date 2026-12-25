@@ -1,5 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OpenVoice</string>
-    <string name="accessibility_description">OpenVoice uses this service to read your screen and perform actions. All processing is local.</string>
+    <string name="screen_control_name">OpenVoice screen control</string>
+    <string name="screen_control_description">Lets OpenVoice tap, type, scroll and read what is on your screen when you ask it to. Everything stays on this phone.</string>
+    <string name="channel_listening">Listening</string>
+    <string name="notification_waiting">Say \u201cHey OpenVoice\u201d</string>
+    <string name="notification_listening">Listening\u2026</string>
+    <string name="notification_thinking">Working on it\u2026</string>
+    <string name="notification_speaking">Replying\u2026</string>
+    <string name="action_speak">Speak now</string>
+    <string name="action_stop">Turn off</string>
 </resources>

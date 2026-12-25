@@ -18,15 +18,11 @@ limitations under the License.
 
 This product includes software from the following open-source projects:
 
-- whisper.cpp (MIT License) - https://github.com/ggerganov/whisper.cpp
-- llama.cpp (MIT License) - https://github.com/ggerganov/llama.cpp
-- Piper TTS (MIT License) - https://github.com/rhasspy/piper
-- OpenWakeWord (Apache 2.0) - https://github.com/dscripka/openWakeWord
-- Silero VAD (MIT License) - https://github.com/snakers4/silero-vad
-- ONNX Runtime (MIT License) - https://github.com/microsoft/onnxruntime
-- Hilt (Apache 2.0) - https://dagger.dev/hilt/
-- Jetpack Compose (Apache 2.0) - https://developer.android.com/jetpack/compose
-- Material 3 (Apache 2.0) - https://m3.material.io/
-- Kotlin Coroutines (Apache 2.0) - https://kotlinlang.org/docs/coroutines-guide.html
-- Timber (Apache 2.0) - https://github.com/JakeWharton/timber
-- ML Kit (Apache 2.0) - https://developers.google.com/ml-kit
+- llama.cpp (MIT) - https://github.com/ggml-org/llama.cpp
+- sherpa-onnx (Apache 2.0) - https://github.com/k2-fsa/sherpa-onnx
+- ONNX Runtime (MIT) - https://github.com/microsoft/onnxruntime
+- Moonshine English speech recognition model (MIT) - https://github.com/moonshine-ai/moonshine
+- Silero VAD (MIT) - https://github.com/snakers4/silero-vad
+- Zipformer keyword spotting model from the k2-fsa project - https://github.com/k2-fsa/sherpa-onnx
+- Jetpack Compose and Material 3 (Apache 2.0) - https://developer.android.com/jetpack/compose
+- Kotlin and Kotlin Coroutines (Apache 2.0) - https://kotlinlang.org
