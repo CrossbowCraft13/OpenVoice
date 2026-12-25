@@ -48,14 +48,15 @@ android {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
-            signingConfig = signingConfigs.findByName("release")
+            val forEmulator = project.hasProperty("emulatorAbi")
+            signingConfig = signingConfigs.findByName("release") ?: if (forEmulator) signingConfigs.getByName("debug") else null
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // -PemulatorAbi=true adds x86_64 so the release build itself can be tried on an emulator.
             ndk {
                 abiFilters += "arm64-v8a"
-                if (project.hasProperty("emulatorAbi")) abiFilters += "x86_64"
+                if (forEmulator) abiFilters += "x86_64"
             }
         }
     }

@@ -17,7 +17,7 @@ The first build downloads about 100 MB of speech library and models from the she
 ./gradlew connectedDebugAndroidTest  # the real app on a connected phone or emulator
 ```
 
-The device tests play recordings into the app in place of the microphone and use the real speech models. To include the language model test, copy a small GGUF chat model to `/sdcard/Android/data/io.github.crossbowcraft13.openvoice.debug/files/models/test.gguf`.
+The device tests play recordings into the app in place of the microphone and use the real speech models. To include the language model test, push a small GGUF chat model to `/data/local/tmp/openvoice-test.gguf` with `adb`.
 
 ## Signed releases
 

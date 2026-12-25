@@ -14,8 +14,18 @@ object CommandParser {
     )
     private val politeEnd = Regex("[, ]*\\b(?:please|for me|thanks|thank you)$", RegexOption.IGNORE_CASE)
 
-    /** Removes the wake phrase when it was captured together with the command. */
-    fun stripWakePhrase(text: String): String = text.trim().replaceFirst(wakePhrase, "").trim()
+    /**
+     * Cleans up a sentence recorded right after the wake phrase, which usually starts with the
+     * end of that phrase. Often only a scrap of "voice" is left, heard as "Is," or "Ice.".
+     */
+    fun stripWakePhrase(text: String): String {
+        val t = text.trim()
+        val stripped = t.replaceFirst(wakePhrase, "").trim()
+        if (stripped != t) return stripped
+        return t.replaceFirst(scrap, "").trim()
+    }
+
+    private val scrap = Regex("^(?:\\w{1,6}[,.!?]+\\s+(?=\\w)|(?:is|ice|its|it's)\\s+(?=(?:what|open|set|turn|call|text|why|who|how|when|where)\\b))", RegexOption.IGNORE_CASE)
 
     fun parse(text: String): List<Command> {
         val clean = tidy(text)

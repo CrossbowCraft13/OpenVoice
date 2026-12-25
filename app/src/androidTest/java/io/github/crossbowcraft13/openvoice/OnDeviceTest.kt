@@ -1,6 +1,5 @@
 package io.github.crossbowcraft13.openvoice
 
-import android.Manifest
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.media.AudioManager
@@ -8,7 +7,6 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
 import io.github.crossbowcraft13.openvoice.assistant.Phase
 import io.github.crossbowcraft13.openvoice.llm.ChatMessage
@@ -26,7 +24,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -36,19 +33,16 @@ import java.nio.ByteOrder
 /** Runs the real app on a device, with the real models. Recordings stand in for a person speaking. */
 @RunWith(AndroidJUnit4::class)
 class OnDeviceTest {
-    @get:Rule
-    val permissions: GrantPermissionRule =
-        GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS)
-
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as OpenVoiceApp
 
     // Without this flag, Android switches accessibility services off while tests run.
-    private val automation: UiAutomation =
-        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    private val automation: UiAutomation
+        get() = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
     private lateinit var activity: ActivityScenario<MainActivity>
 
     @Before fun open() {
+        shell("pm grant ${app.packageName} android.permission.RECORD_AUDIO")
         app.settings.update { Preferences(setupDone = true, wakeWord = false) }
         app.assistant.clearConversation()
         app.memory.clear()
@@ -118,9 +112,9 @@ class OnDeviceTest {
     }
 
     @Test fun languageModelAnswers() = runBlocking {
-        // Put any small chat model here with adb to run this one.
-        val model = File(app.getExternalFilesDir(null), "models/test.gguf")
-        assumeTrue("No test model on this device", model.isFile)
+        // Push any small chat model here with adb to run this one.
+        val model = File("/data/local/tmp/openvoice-test.gguf")
+        assumeTrue("No test model on this device", model.canRead())
         val reply = StringBuilder()
         LlamaEngine(app).run {
             chat(model, listOf(ChatMessage("user", "What is the capital of France? Answer with one word."))) { reply.append(it) }

@@ -127,13 +127,13 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
         while (!stop()) {
             if (!readFrame()) {
                 vad.flush()
-                return takeSegments().ifEmpty { null }
+                return takeSegments(afterWakePhrase).ifEmpty { null }
             }
             vad.acceptWaveform(frame)
             quietFrames = if (vad.isSpeechDetected()) 0 else quietFrames + 1
             if (!vad.empty()) {
                 onHeard()
-                val text = takeSegments()
+                val text = takeSegments(afterWakePhrase)
                 if (text.isNotEmpty()) return text
             }
             if (quietFrames > quietLimit) return null
@@ -141,13 +141,13 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
         return null
     }
 
-    private fun takeSegments(): String {
+    private fun takeSegments(afterWakePhrase: Boolean): String {
         val text = StringBuilder()
         while (!vad.empty()) {
             text.append(transcribe(vad.front().samples)).append(' ')
             vad.pop()
         }
-        return CommandParser.stripWakePhrase(text.toString())
+        return if (afterWakePhrase) CommandParser.stripWakePhrase(text.toString()) else text.trim().toString()
     }
 
     fun transcribe(samples: FloatArray): String {
