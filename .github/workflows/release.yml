@@ -1,6 +1,7 @@
 name: Release
 
 # Publishes a signed APK when a version tag such as v2.0.0 is pushed.
+# Does nothing if that version was already published by hand.
 on:
   push:
     tags: ['v*']
@@ -9,7 +10,23 @@ permissions:
   contents: write
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.look.outputs.published }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
+    needs: check
+    if: needs.check.outputs.published != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
