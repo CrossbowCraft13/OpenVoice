@@ -92,6 +92,9 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
+    // Android's Log does nothing in unit tests.
+    testOptions.unitTests.isReturnDefaultValues = true
+
     lint {
         abortOnError = true
         disable += listOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")

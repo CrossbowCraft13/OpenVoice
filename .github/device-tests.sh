@@ -9,6 +9,10 @@ mkdir -p "$results"
 
 adb install -r -g "$(find "$apks" -name '*androidTest*.apk' | head -1)"
 adb install -r "$(find "$apks" -name 'app-debug.apk' | head -1)"
+if [ -f test.gguf ]; then
+    adb shell mkdir -p "/sdcard/Android/data/$package/files/models"
+    adb push test.gguf "/sdcard/Android/data/$package/files/models/test.gguf"
+fi
 adb logcat -c || true
 adb shell am instrument -w -r "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$results/tests.txt"
 adb logcat -d > "$results/logcat.txt" || true

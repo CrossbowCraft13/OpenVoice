@@ -45,7 +45,7 @@ class Speaker(private val context: Context) {
             override fun onStart(id: String?) = Unit
             override fun onDone(id: String?) = finished()
 
-            @Deprecated("Deprecated in Java")
+            @Suppress("OVERRIDE_DEPRECATION") // Android still requires this older form.
             override fun onError(id: String?) = finished()
             override fun onError(id: String?, code: Int) = finished()
         })
