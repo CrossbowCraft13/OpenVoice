@@ -154,7 +154,14 @@ class OnDeviceTest {
             assertEquals(null, model.failure)
             assertEquals("You're on the network page.", replies().last())
             assertTrue("The network page was not read", model.seen[2].contains("Internet") || model.seen[2].contains("Airplane"))
-            if (android.os.Build.VERSION.SDK_INT >= 30) assertTrue("No screenshot was sent", model.requests[3].contains("data:image/jpeg;base64,"))
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                assertTrue(model.seen[3], model.seen[3].startsWith("Screenshot, "))
+                val messages = JSONObject(model.requests[3]).getJSONArray("messages")
+                val url = messages.getJSONObject(messages.length() - 1).getJSONArray("content").getJSONObject(1).getJSONObject("image_url").getString("url")
+                val jpeg = java.util.Base64.getDecoder().decode(url.removePrefix("data:image/jpeg;base64,"))
+                val picture = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                assertEquals(1_280, maxOf(picture.width, picture.height))
+            }
             assertTrue(model.seen[4], model.seen[4].contains("The user said no"))
         }
     }
