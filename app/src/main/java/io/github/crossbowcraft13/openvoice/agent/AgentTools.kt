@@ -54,6 +54,9 @@ class AgentTools(
 
     /** The app the user was in when the agent had to borrow the screen for a moment. */
     private var borrowedFrom: String? = null
+
+    /** The agent opened something for the user to see, so the screen stays as it is afterwards. */
+    private var showing = false
     private var researched = false
     private var request = ""
 
@@ -74,6 +77,7 @@ class AgentTools(
         display = Display.DEFAULT_DISPLAY
         usedScreen = false
         borrowedFrom = null
+        showing = false
         researched = false
         screen = null
         picture = null
@@ -257,7 +261,10 @@ class AgentTools(
         }
         display = Display.DEFAULT_DISPLAY
         picture = null
-        if (!background) borrowedFrom = null else if (!usedScreen) borrowedFrom = service.front()
+        if (!background) {
+            showing = true
+            borrowedFrom = null
+        } else if (!showing && borrowedFrom == null) borrowedFrom = service.front()
         usedScreen = true
         hands.step("Opening $title", aloud = true, quiet = false)
         phone.openApp(name)
