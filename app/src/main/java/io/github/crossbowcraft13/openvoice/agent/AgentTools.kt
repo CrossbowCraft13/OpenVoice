@@ -316,7 +316,7 @@ class AgentTools(
 
     /** Reads the screen after an action, so that the model doesn't have to ask for it. */
     private suspend fun look(call: ToolCall, note: String?): ToolResult {
-        val now = service().settledContent(display)
+        val now = service().settledContent(display, before = screen?.text.takeIf { call.name == "tap" || call.name == "press" })
         screen = now
         return ToolResult(call, listOfNotNull(note, now.text).joinToString("\n\n"))
     }

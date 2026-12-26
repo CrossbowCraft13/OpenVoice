@@ -244,8 +244,10 @@ class OnDeviceTest {
                 val row = Regex("\\[(\\d+)] [^\\n]*Search").find(seen)?.groupValues?.get(1) ?: error("Not back on the first page: $seen")
                 """{"name":"tap","input":{"item":$row,"about":"Opening the search"}}"""
             },
+            // The search belongs to another app, which can take seconds to start here.
+            { """{"name":"wait","input":{"seconds":4}}""" },
             { seen ->
-                val field = Regex("\\[(\\d+)] text field").find(seen)?.groupValues?.get(1) ?: error("No search field in: $seen")
+                val field = Regex("\\[(\\d+)] text field").find(seen)?.groupValues?.get(1) ?: error("In front: ${automation.rootInActiveWindow?.packageName}. No search field in: $seen")
                 """{"name":"type_text","input":{"text":"battery","item":$field,"about":"Searching the settings"}}"""
             },
             { "Your network page is fine." },
@@ -261,7 +263,7 @@ class OnDeviceTest {
             assertEquals("Your network page is fine.", replies().last())
             assertTrue(model.seen[2], model.seen[2].contains("Internet") || model.seen[2].contains("Airplane"))
             assertTrue(model.seen[3], model.seen[3].startsWith("Screenshot, ") || android.os.Build.VERSION.SDK_INT < 30)
-            assertTrue(model.seen[6], model.seen[6].contains("battery", ignoreCase = true))
+            assertTrue(model.seen[7], model.seen[7].contains("battery", ignoreCase = true))
             if (outOfSight) {
                 assertTrue(model.seen[1], model.seen[1].startsWith("Opened Settings in the background"))
                 assertTrue("OpenVoice left the screen", visible)

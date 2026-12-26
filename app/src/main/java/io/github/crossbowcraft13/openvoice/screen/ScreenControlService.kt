@@ -148,14 +148,17 @@ class ScreenControlService : AccessibilityService() {
     /** The package of the app in front on [display]. */
     fun front(display: Int = Display.DEFAULT_DISPLAY): String? = root(display)?.packageName?.toString()
 
-    /** What the app in front shows once it has stopped changing. */
-    suspend fun settledContent(display: Int = Display.DEFAULT_DISPLAY): ScreenContent<AccessibilityNodeInfo> = withContext(Dispatchers.Default) {
+    /**
+     * What the app in front shows once it has stopped changing. While it still shows [before], it gets
+     * a little longer, because the next page may belong to an app that has to start first.
+     */
+    suspend fun settledContent(display: Int = Display.DEFAULT_DISPLAY, before: String? = null): ScreenContent<AccessibilityNodeInfo> = withContext(Dispatchers.Default) {
         delay(400)
         var last = content(display)
         for (round in 1..8) {
             delay(300)
             val now = content(display)
-            if (now.items.isNotEmpty() && now.text == last.text) return@withContext now
+            if (now.items.isNotEmpty() && now.text == last.text && (now.text != before || round >= 6)) return@withContext now
             last = now
         }
         last
