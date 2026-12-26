@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Keeps the microphone open in the background: waits for the wake phrase, listens, and hands over to [Assistant]. */
@@ -78,8 +79,8 @@ class AssistantService : Service() {
             if (assistant.phase.value == Phase.LISTENING) {
                 stopListening.set(true)
             } else {
-                app.speaker.stop()
                 listenNow.set(true)
+                assistant.stopWork()
                 responding?.cancel()
             }
         }
@@ -131,9 +132,11 @@ class AssistantService : Service() {
                 val job = scope.launch { assistant.handle(text) }
                 responding = job
                 if (listenNow.get()) job.cancel()
-                job.join()
+                while (job.isActive) {
+                    if (withTimeoutOrNull(200) { job.join() } == null) hearApproval(hearing, input, job)
+                }
                 responding = null
-                if (assistant.question.value != null) listenNow.set(true)
+                if (assistant.question.value != null || assistant.agentAsked) listenNow.set(true)
             }
         } catch (e: IllegalStateException) {
             Log.w("OpenVoice", "Listening stopped", e)
@@ -145,6 +148,19 @@ class AssistantService : Service() {
             assistant.phase.value = Phase.OFF
             stopSelf()
         }
+    }
+
+    /** While the agent waits for a yes or no, lets the user say it. */
+    private fun hearApproval(hearing: Ears, input: AudioInput, job: Job) {
+        val waiting = { job.isActive && !listenNow.get() && !stopListening.get() && assistant.hearsApproval }
+        if (!waiting()) return
+        input.open()
+        assistant.phase.value = Phase.LISTENING
+        buzz()
+        val text = hearing.listen(false, onHeard = {}) { !waiting() }
+        input.close()
+        levelState.value = 0f
+        if (text != null) assistant.answerApproval(text)
     }
 
     private fun buzz() {

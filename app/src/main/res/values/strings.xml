@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">OpenVoice</string>
     <string name="screen_control_name">OpenVoice screen control</string>
-    <string name="screen_control_description">Lets OpenVoice tap, type, scroll and read what is on your screen when you ask it to. Everything stays on this phone.</string>
+    <string name="screen_control_description">Lets OpenVoice tap, type, scroll, read and take pictures of your screen when you ask it to. This stays on your phone unless you connect a cloud model and turn on phone control. Then what is on the screen is sent to that model while it works for you.</string>
     <string name="channel_listening">Listening</string>
     <string name="notification_waiting">Say \u201cHey OpenVoice\u201d</string>
     <string name="notification_listening">Listening\u2026</string>
@@ -17,4 +17,7 @@
     <string name="update_done">OpenVoice was updated to %1$s</string>
     <string name="update_done_listen">Tap to start listening again.</string>
     <string name="update_done_open">Tap to open it.</string>
+    <string name="approval_yes">Yes</string>
+    <string name="approval_no">No</string>
+    <string name="agent_stop">Stop</string>
 </resources>

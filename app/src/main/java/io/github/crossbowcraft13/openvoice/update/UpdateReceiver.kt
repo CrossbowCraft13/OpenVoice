@@ -20,7 +20,7 @@ class UpdateReceiver : BroadcastReceiver() {
                     app.updater.waitingForUser()
                     val question = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
                     question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    if (app.visible) app.startActivity(question) else UpdateNotices.confirm(app, question)
+                    if (app.isVisible.value) app.startActivity(question) else UpdateNotices.confirm(app, question)
                 }
                 PackageInstaller.STATUS_FAILURE_ABORTED -> app.updater.waitingForUser()
                 else -> app.updater.installFailed(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

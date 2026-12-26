@@ -69,6 +69,7 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
     val lines by app.assistant.lines.collectAsStateWithLifecycle()
     val phase by app.assistant.phase.collectAsStateWithLifecycle()
     val question by app.assistant.question.collectAsStateWithLifecycle()
+    val work by app.assistant.work.collectAsStateWithLifecycle()
     val problem by AssistantService.problem.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -94,6 +95,13 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
                     }
                 }
             }
+            work?.question?.let {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton({ app.assistant.answerApproval(false) }, Modifier.weight(1f)) { Text("No") }
+                    Button({ app.assistant.answerApproval(true) }, Modifier.weight(1f)) { Text("Yes") }
+                }
+            }
+            if (work != null) TextButton({ app.assistant.stopWork() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Stop") }
             MicrophoneButton(phase, Modifier.align(Alignment.CenterHorizontally)) {
                 if (access.microphone) AssistantService.listen(context) else access.requestMicrophone()
             }

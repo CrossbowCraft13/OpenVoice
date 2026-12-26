@@ -4,12 +4,14 @@
 
 OpenVoice is designed with a **zero-trust, privacy-first** security model:
 
-- **All processing is local** — No data ever leaves your device
-- **No cloud services** — No API keys, no server endpoints, no telemetry
+- **Local by default** — Nothing leaves your device unless you connect a cloud model
+- **Cloud is a choice** — A connected model receives your requests as text, and your screen only while phone control is on and it is working on a task
+- **Encrypted keys** — Sign-ins and API keys are sealed with an Android Keystore key and sent only to the service they belong to
+- **Encrypted connections** — Plain HTTP is accepted only for servers on your own network
 - **AES-256-GCM encryption** — All stored memories are encrypted at rest
 - **Android Keystore** — Encryption keys are hardware-backed and never exported
 - **Biometric option** — Sensitive memories can require biometric authentication
-- **No hidden network requests** — The app only looks for updates on GitHub, which you can turn off, and downloads language models you pick
+- **No hidden connections** — The app looks for updates on GitHub, which you can turn off. Otherwise it contacts only the services you choose
 - **Checked updates** — Each update is checked against the SHA-256 hash GitHub lists, and Android only accepts it when it is signed with the same key as the installed app
 - **No analytics** — No tracking, no crash reporting, no usage statistics
 - **Open source** — Every line of code is visible and auditable
@@ -20,15 +22,16 @@ OpenVoice is designed with a **zero-trust, privacy-first** security model:
 
 | Threat | Mitigation |
 |--------|------------|
-| Cloud data breach | No cloud services exist |
-| Telemetry / tracking | No usage data is sent. Update checks send only a plain request to GitHub |
+| Cloud data breach | OpenVoice has no servers. A cloud model you connect has its own privacy terms |
+| Telemetry / tracking | None is included. Update checks send only a plain request to GitHub |
 | Unauthorized local access | AES-256-GCM encryption via Android Keystore |
 | Memory inspection | Encrypted at rest. Key never exported. |
-| Network surveillance | Speech, commands and memories are never sent. Update checks use HTTPS |
+| Network surveillance | HTTPS for everything outside your own network |
 | Fake updates | Hash check, and Android's signature check |
 | Supply chain attack | Open source, reproducible builds |
 | Permission abuse | Each permission has a clear, documented purpose |
-| Accessibility misuse | All A11y actions are user-initiated, never automated without consent |
+| Accessibility misuse | The agent is off by default, works only on your request, shows each step and can be stopped |
+| Misleading text on screen (prompt injection) | "Ask first" confirms important steps. The agent can't change OpenVoice's own settings. This lowers the risk and does not remove it, above all with full control |
 
 ### Not Protected Against (In Scope)
 

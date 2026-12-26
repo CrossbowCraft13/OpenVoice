@@ -4,8 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import io.github.crossbowcraft13.openvoice.actions.Phone
+import io.github.crossbowcraft13.openvoice.agent.Agent
+import io.github.crossbowcraft13.openvoice.agent.AgentTools
+import io.github.crossbowcraft13.openvoice.agent.RecipeBook
 import io.github.crossbowcraft13.openvoice.assistant.Assistant
 import io.github.crossbowcraft13.openvoice.assistant.Phase
+import io.github.crossbowcraft13.openvoice.cloud.CloudModels
 import io.github.crossbowcraft13.openvoice.llm.LanguageModels
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
 import io.github.crossbowcraft13.openvoice.memory.MemoryStore
@@ -16,7 +20,9 @@ import io.github.crossbowcraft13.openvoice.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Creates the parts of the app once and connects them. */
 class OpenVoiceApp : Application() {
@@ -26,27 +32,30 @@ class OpenVoiceApp : Application() {
     val speaker by lazy { Speaker(this) }
     val models by lazy { LanguageModels(this, settings, scope) }
     private val llama by lazy { LlamaEngine(this) }
-    val phone by lazy { Phone(this) { visible } }
-    val assistant by lazy { Assistant(settings, memory, phone, speaker, llama, models, Skills.all, scope) }
+    val phone by lazy { Phone(this) { isVisible.value } }
+    val cloud by lazy { CloudModels(this, settings) }
+    val recipes by lazy { RecipeBook(File(filesDir, "recipes")) }
+    private val agent by lazy { Agent(settings, cloud, AgentTools(phone, memory, recipes, settings), recipes) }
+    val assistant by lazy { Assistant(settings, memory, phone, speaker, llama, models, agent, Skills.all, scope) }
     val updater by lazy { Updater(this, settings, scope) }
 
-    @Volatile
+    /** Whether one of OpenVoice's own screens is showing. */
+    val isVisible = MutableStateFlow(false)
     private var visibleActivities = 0
-
-    val visible: Boolean get() = visibleActivities > 0
 
     /** True while closing the app would interrupt the user. */
     val busy: Boolean
-        get() = visible || assistant.question.value != null || assistant.phase.value !in setOf(Phase.OFF, Phase.WAITING)
+        get() = isVisible.value || assistant.question.value != null || assistant.work.value != null ||
+            assistant.phase.value !in setOf(Phase.OFF, Phase.WAITING)
 
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                visibleActivities++
+                isVisible.value = ++visibleActivities > 0
                 UpdateNotices.clear(this@OpenVoiceApp)
             }
-            override fun onActivityStopped(activity: Activity) { visibleActivities-- }
+            override fun onActivityStopped(activity: Activity) { isVisible.value = --visibleActivities > 0 }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit

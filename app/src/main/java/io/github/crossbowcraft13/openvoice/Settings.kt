@@ -2,6 +2,7 @@ package io.github.crossbowcraft13.openvoice
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.crossbowcraft13.openvoice.cloud.Provider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -12,6 +13,9 @@ enum class WakeSensitivity(val boost: Float, val threshold: Float) {
     HIGH(3.5f, 0.03f),
 }
 
+/** What the agent may do on the screen: nothing, anything after checking on important steps, or anything. */
+enum class AgentControl { OFF, ASK, FULL }
+
 data class Preferences(
     val setupDone: Boolean = false,
     val wakeWord: Boolean = true,
@@ -21,6 +25,10 @@ data class Preferences(
     val confirmMessages: Boolean = true,
     val modelFile: String? = null,
     val autoUpdate: Boolean = true,
+    val cloudProvider: Provider? = null,
+    val cloudModel: String? = null,
+    val customServer: String? = null,
+    val agentControl: AgentControl = AgentControl.OFF,
 )
 
 class Settings(context: Context) {
@@ -39,6 +47,10 @@ class Settings(context: Context) {
         confirmMessages = store.getBoolean("confirmMessages", true),
         modelFile = store.getString("modelFile", null),
         autoUpdate = store.getBoolean("autoUpdate", true),
+        cloudProvider = Provider.entries.find { it.name == store.getString("cloudProvider", null) },
+        cloudModel = store.getString("cloudModel", null),
+        customServer = store.getString("customServer", null),
+        agentControl = AgentControl.entries.find { it.name == store.getString("agentControl", null) } ?: AgentControl.OFF,
     )
 
     @Synchronized
@@ -53,6 +65,10 @@ class Settings(context: Context) {
             putBoolean("confirmMessages", new.confirmMessages)
             putString("modelFile", new.modelFile)
             putBoolean("autoUpdate", new.autoUpdate)
+            putString("cloudProvider", new.cloudProvider?.name)
+            putString("cloudModel", new.cloudModel)
+            putString("customServer", new.customServer)
+            putString("agentControl", new.agentControl.name)
         }
         state.value = new
     }
