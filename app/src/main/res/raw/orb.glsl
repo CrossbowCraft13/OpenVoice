@@ -95,7 +95,7 @@ void main() {
         light += plasma * (0.75 + 0.55 * uEnergy + 0.7 * uLevel);
         light += 0.22 * edge + 0.02;
         white += pow(near, 5.0) * (0.22 + 0.4 * uLevel);
-        alpha = 0.55 + 0.35 * edge;
+        alpha = 0.92 * smoothstep(1.0, 0.97, k);
     }
     // The rim, ragged and bright on the sides.
     float rim = abs(r - radius);
@@ -139,7 +139,7 @@ void main() {
     vec3 c = mix(uDeep, uGlow, smoothstep(0.0, 0.7, light)) * light;
     c += uCore * (smoothstep(0.9, 2.4, light) * 0.45 + white);
     c = 1.0 - exp(-c * 1.35);
-    // Premultiplied. Light adds to the background, and the ball itself darkens it a little.
-    float cover = max(max(c.r, max(c.g, c.b)), alpha * 0.6);
+    // Premultiplied. Light adds to the background, and the ball itself hides it.
+    float cover = max(max(c.r, max(c.g, c.b)), alpha);
     color = vec4(c, cover) * fade;
 }
