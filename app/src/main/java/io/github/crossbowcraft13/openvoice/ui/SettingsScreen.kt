@@ -104,9 +104,12 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onMemo
             AccessRow("Calls and messages", "Contacts, calls and texts.", access.callsAndMessages, "Allow", access.requestCallsAndMessages)
             ScreenControlRow(access)
 
+            Heading("Updates")
+            UpdateSettings(app, preferences.autoUpdate)
+
             Heading("Privacy")
             Text(
-                "Speech, commands and memories are handled on this phone. OpenVoice only goes online to download a language model you choose.",
+                "Speech, commands and memories are handled on this phone. OpenVoice only goes online to look for updates and to download a language model you choose.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedButton(onMemories, Modifier.padding(vertical = 12.dp)) {
@@ -224,7 +227,7 @@ private fun Heading(text: String) = Text(
 )
 
 @Composable
-private fun Toggle(title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+fun Toggle(title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
 ) {

@@ -82,6 +82,7 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
                 if (lines.isNotEmpty()) TextButton({ app.assistant.clearConversation() }) { Text("Clear") }
                 IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
             }
+            UpdateBanner(app.updater)
             if (lines.isEmpty()) Examples(Modifier.weight(1f)) { app.assistant.submit(it) }
             else Conversation(lines, Modifier.weight(1f))
 

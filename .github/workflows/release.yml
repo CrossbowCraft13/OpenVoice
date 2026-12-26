@@ -52,6 +52,11 @@ jobs:
             "$RUNNER_TEMP/release.keystore" "$KEY_STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
       - name: Build
         run: |
+          # Installed apps compare this tag with their own version, so the two have to match.
+          if ! grep -q "versionName = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts; then
+            echo "::error::Set versionName to ${GITHUB_REF_NAME#v} and raise versionCode in app/build.gradle.kts first."
+            exit 1
+          fi
           ./gradlew testDebugUnitTest assembleRelease
           mv app/build/outputs/apk/release/app-release.apk "OpenVoice-${GITHUB_REF_NAME#v}.apk"
           sha256sum OpenVoice-*.apk > SHA256SUMS.txt

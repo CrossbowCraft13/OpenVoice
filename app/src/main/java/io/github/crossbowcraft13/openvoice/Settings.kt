@@ -20,6 +20,7 @@ data class Preferences(
     val speechRate: Float = 1.0f,
     val confirmMessages: Boolean = true,
     val modelFile: String? = null,
+    val autoUpdate: Boolean = true,
 )
 
 class Settings(context: Context) {
@@ -37,6 +38,7 @@ class Settings(context: Context) {
         speechRate = store.getFloat("speechRate", 1.0f),
         confirmMessages = store.getBoolean("confirmMessages", true),
         modelFile = store.getString("modelFile", null),
+        autoUpdate = store.getBoolean("autoUpdate", true),
     )
 
     @Synchronized
@@ -50,6 +52,7 @@ class Settings(context: Context) {
             putFloat("speechRate", new.speechRate)
             putBoolean("confirmMessages", new.confirmMessages)
             putString("modelFile", new.modelFile)
+            putBoolean("autoUpdate", new.autoUpdate)
         }
         state.value = new
     }

@@ -24,6 +24,11 @@ android {
         targetSdk = 36
         versionCode = 20000
         versionName = "2.0.0"
+        // -PnextVersion=true builds a newer version, to try updating to it.
+        if (project.hasProperty("nextVersion")) {
+            versionCode = 990000
+            versionName = "99.0.0"
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -44,6 +49,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "UPDATE_FEED", "\"http://127.0.0.1:8099/latest.json\"")
             // x86_64 is for the emulator.
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
@@ -51,6 +57,7 @@ android {
             val forEmulator = project.hasProperty("emulatorAbi")
             signingConfig = signingConfigs.findByName("release") ?: if (forEmulator) signingConfigs.getByName("debug") else null
             isMinifyEnabled = true
+            buildConfigField("String", "UPDATE_FEED", "\"https://api.github.com/repos/CrossbowCraft13/OpenVoice/releases/latest\"")
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // -PemulatorAbi=true adds x86_64 so the release build itself can be tried on an emulator.

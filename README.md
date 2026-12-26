@@ -32,12 +32,16 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 
 **General questions** need a language model, which you can download in Settings. Everything else works right after installing.
 
+## Updates
+
+OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install the version after it by hand.
+
 ## Privacy
 
 - Speech recognition and the wake phrase run on the phone. Audio is never saved.
 - Replies use a voice installed on your phone. OpenVoice skips voices that need the network.
 - Memories are encrypted with a key held by the Android Keystore and left out of backups.
-- There are no analytics or accounts. The app goes online only to download a language model you pick.
+- There are no analytics or accounts. The app goes online only to look for updates on GitHub and to download a language model you pick.
 - Asking it to search the web or navigate opens your browser or maps app, which do go online.
 - While the phone is locked, OpenVoice won't send messages, make calls, read the screen or share memories.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- OpenVoice keeps itself up to date from its GitHub releases. On Android 12 and newer, updates install by themselves while the phone is not in use, after you allow it once. Older versions ask you to confirm. You can turn this off in Settings.
+
 ## [2.0.0] — 2026-12-25
 
 Rewritten from scratch.
