@@ -58,6 +58,14 @@ A sentence that matches no command is a question. The user's own memories are ch
 
 To add a provider that speaks the OpenAI format, add a line to `Provider`.
 
+## The look
+
+- `Theme.kt` holds a `Palette` for each theme. Everything else, Material's colours included, is worked out from it. `PaletteTest` checks that text stays readable. To add a theme, add a name to `AppTheme` and a palette.
+- `Modifier.glass` draws a surface. With liquid glass on, it redraws the background behind itself, blurred and bent at the edge. Bending needs Android 13 and blur needs Android 12. Older versions are only see-through.
+- `OrbView` draws the assistant on the JARVIS dashboard with the shader in `res/raw/orb.glsl`, on its own thread. `OrbMotion` turns the phase and the loudness into movement.
+- While OpenVoice speaks, the loudness comes from `VoiceLevel`, which measures the audio that the speech engine hands over before playing it. A new speech engine only has to feed that class.
+- `ActivityLog` collects requests and the agent's steps for the dashboard. It is kept in memory only.
+
 ## Android rules worth knowing
 
 - The microphone can only start while the app is on screen, so `MainActivity` starts the service.

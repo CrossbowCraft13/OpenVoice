@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -68,13 +69,11 @@ private val examples = listOf(
 fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
     val lines by app.assistant.lines.collectAsStateWithLifecycle()
     val phase by app.assistant.phase.collectAsStateWithLifecycle()
-    val question by app.assistant.question.collectAsStateWithLifecycle()
-    val work by app.assistant.work.collectAsStateWithLifecycle()
     val problem by AssistantService.problem.collectAsStateWithLifecycle()
     val preferences by app.settings.flow.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -88,21 +87,7 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
             if (lines.isEmpty()) Examples(Modifier.weight(1f)) { app.assistant.submit(it) }
             else Conversation(lines, Modifier.weight(1f))
 
-            if (question is Assistant.Question.SendThis || question is Assistant.Question.CallThem) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({ app.speaker.stop(); app.assistant.submit("No") }, Modifier.weight(1f)) { Text("Cancel") }
-                    Button({ app.speaker.stop(); app.assistant.submit("Yes") }, Modifier.weight(1f)) {
-                        Text(if (question is Assistant.Question.CallThem) "Call" else "Send")
-                    }
-                }
-            }
-            work?.question?.let {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({ app.assistant.answerApproval(false) }, Modifier.weight(1f)) { Text("No") }
-                    Button({ app.assistant.answerApproval(true) }, Modifier.weight(1f)) { Text("Yes") }
-                }
-            }
-            if (work != null) TextButton({ app.assistant.stopWork() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Stop") }
+            Decisions(app)
             MicrophoneButton(phase, Modifier.align(Alignment.CenterHorizontally)) {
                 if (access.microphone) AssistantService.listen(context) else access.requestMicrophone()
             }
@@ -124,6 +109,30 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
         }
     }
 }
+
+/** Buttons for whatever OpenVoice is asking, and Stop while the agent works. */
+@Composable
+internal fun Decisions(app: OpenVoiceApp) {
+    val question by app.assistant.question.collectAsStateWithLifecycle()
+    val work by app.assistant.work.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (question is Assistant.Question.SendThis || question is Assistant.Question.CallThem) {
+            YesOrNo("Cancel", if (question is Assistant.Question.CallThem) "Call" else "Send") { yes ->
+                app.speaker.stop()
+                app.assistant.submit(if (yes) "Yes" else "No")
+            }
+        }
+        if (work?.question != null) YesOrNo("No", "Yes") { app.assistant.answerApproval(it) }
+        if (work != null) TextButton({ app.assistant.stopWork() }) { Text("Stop") }
+    }
+}
+
+@Composable
+private fun YesOrNo(no: String, yes: String, onAnswer: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton({ onAnswer(false) }, Modifier.weight(1f)) { Text(no) }
+        Button({ onAnswer(true) }, Modifier.weight(1f)) { Text(yes) }
+    }
 
 @Composable
 private fun Examples(modifier: Modifier, onPick: (String) -> Unit) {
@@ -149,13 +158,13 @@ private fun Conversation(lines: List<Line>, modifier: Modifier) {
     LazyColumn(modifier.fillMaxWidth().padding(horizontal = 16.dp), list, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
         items(lines, key = { it.id }) { line ->
             Box(Modifier.fillMaxWidth(), contentAlignment = if (line.fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (line.fromUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.widthIn(max = 320.dp),
-                ) {
-                    Text(line.text.ifEmpty { "\u2026" }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
-                }
+                val solid = if (line.fromUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                val tint = if (line.fromUser) MaterialTheme.colorScheme.primary else Color.White
+                Text(
+                    line.text.ifEmpty { "\u2026" },
+                    Modifier.widthIn(max = 320.dp).glass(RoundedCornerShape(18.dp), solid, tint).padding(horizontal = 16.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
             }
         }
     }
@@ -171,7 +180,12 @@ private fun MicrophoneButton(phase: Phase, modifier: Modifier, onClick: () -> Un
             Modifier.fillMaxSize().graphicsLayer { scaleX = pulse; scaleY = pulse }
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), CircleShape),
         )
-        Surface(onClick, Modifier.size(76.dp).testTag("microphone"), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+        val color = MaterialTheme.colorScheme.primary
+        val glassy = LocalGlass.current != null
+        Surface(
+            onClick, Modifier.size(76.dp).glass(CircleShape, solid = color, tint = color).testTag("microphone"),
+            shape = CircleShape, color = Color.Transparent, contentColor = if (glassy) color else MaterialTheme.colorScheme.onPrimary,
+        ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painterResource(if (active) R.drawable.ic_stop else R.drawable.ic_mic),
@@ -184,19 +198,20 @@ private fun MicrophoneButton(phase: Phase, modifier: Modifier, onClick: () -> Un
 }
 
 @Composable
-private fun TypeBox(onSend: (String) -> Unit) {
+internal fun TypeBox(onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     fun send() {
         if (text.isBlank()) return
         onSend(text.trim())
         text = ""
     }
+    val shape = RoundedCornerShape(28.dp)
     OutlinedTextField(
         text, { text = it },
-        Modifier.fillMaxWidth().padding(16.dp).testTag("type"),
+        Modifier.fillMaxWidth().padding(16.dp).glass(shape, solid = Color.Transparent).testTag("type"),
         placeholder = { Text("Or type here") },
         trailingIcon = { IconButton(::send, enabled = text.isNotBlank()) { Icon(painterResource(R.drawable.ic_send), "Send") } },
-        shape = RoundedCornerShape(28.dp),
+        shape = shape,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { send() }),
         singleLine = true,

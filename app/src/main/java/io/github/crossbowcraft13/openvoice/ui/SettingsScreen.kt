@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -64,6 +66,9 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
 
     Page("Settings", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            Heading("Look")
+            LookSummary(preferences) { onOpen(Page.LOOK) }
+
             Heading("Listening")
             Toggle("Wake words", "Listens in the background until you say one. Uses some battery.", preferences.wakeWord) { on ->
                 app.settings.update { it.copy(wakeWord = on) }
@@ -229,8 +234,11 @@ internal fun Page(title: String, onBack: () -> Unit, content: @Composable () -> 
         TopAppBar(
             title = { Text(title) },
             navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") } },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
         )
     },
+    containerColor = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onBackground,
 ) { padding -> Column(Modifier.padding(padding)) { content() } }
 
 @Composable

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- A JARVIS dashboard that replaces the chat with one fluid assistant. It moves with the sound of its voice and with yours, and lists each step the agent takes.
+- Six themes with gradient backgrounds, and liquid glass that lets them shine through bubbles, buttons and panels.
+
 ## [2.1.0] — Unreleased
 
 ### Added

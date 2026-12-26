@@ -3,6 +3,7 @@ package io.github.crossbowcraft13.openvoice.speech
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -30,6 +31,7 @@ class Speaker(private val context: Context) {
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes).build()
     private var counter = 0
+    private val voiceLevel = VoiceLevel()
 
     private val tts: TextToSpeech = TextToSpeech(context) { status ->
         if (status == TextToSpeech.SUCCESS && configure()) engine.value = Engine.READY
@@ -39,15 +41,29 @@ class Speaker(private val context: Context) {
     /** False when the phone has no engine with an offline voice. Replies are then shown but not spoken. */
     val available: Boolean get() = engine.value != Engine.MISSING
 
+    /** How loud the voice is right now, from 0 to 1. Null when nothing is playing or the engine doesn't tell. */
+    fun level(): Float? = voiceLevel.current()
+
     private fun configure(): Boolean = runCatching {
         tts.setAudioAttributes(attributes)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) = Unit
-            override fun onDone(id: String?) = finished()
+            override fun onBeginSynthesis(id: String, sampleRate: Int, encoding: Int, channels: Int) {
+                val format = when (encoding) {
+                    AudioFormat.ENCODING_PCM_8BIT -> VoiceLevel.Format.PCM_8
+                    AudioFormat.ENCODING_PCM_16BIT -> VoiceLevel.Format.PCM_16
+                    AudioFormat.ENCODING_PCM_FLOAT -> VoiceLevel.Format.PCM_FLOAT
+                    else -> return
+                }
+                voiceLevel.begin(id, sampleRate, format, channels)
+            }
+
+            override fun onAudioAvailable(id: String, sound: ByteArray) = voiceLevel.add(id, sound)
+            override fun onStart(id: String) = voiceLevel.started(id)
+            override fun onDone(id: String) = finished(id)
 
             @Suppress("OVERRIDE_DEPRECATION") // Android still requires this older form.
-            override fun onError(id: String?) = finished()
-            override fun onError(id: String?, code: Int) = finished()
+            override fun onError(id: String) = finished(id)
+            override fun onError(id: String, code: Int) = finished(id)
         })
         val offline = tts.voices.orEmpty().filter {
             it.locale.language == Locale.ENGLISH.language && !it.isNetworkConnectionRequired &&
@@ -62,7 +78,8 @@ class Speaker(private val context: Context) {
         voice != null
     }.onFailure { Log.w("OpenVoice", "Text to speech is not usable", it) }.getOrDefault(false)
 
-    private fun finished() {
+    private fun finished(id: String) {
+        voiceLevel.finished(id)
         pending.update { (it - 1).coerceAtLeast(0) }
         if (pending.value == 0) audio.abandonAudioFocusRequest(focus)
     }
@@ -77,7 +94,8 @@ class Speaker(private val context: Context) {
         tts.setSpeechRate(rate)
         for (part in text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1)) {
             pending.update { it + 1 }
-            if (tts.speak(part, TextToSpeech.QUEUE_ADD, null, "openvoice-${counter++}") != TextToSpeech.SUCCESS) finished()
+            val id = "openvoice-${counter++}"
+            if (tts.speak(part, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) finished(id)
         }
     }
 
@@ -89,6 +107,7 @@ class Speaker(private val context: Context) {
     fun stop() {
         if (engine.value == Engine.READY) tts.stop()
         pending.value = 0
+        voiceLevel.clear()
         audio.abandonAudioFocusRequest(focus)
     }
 

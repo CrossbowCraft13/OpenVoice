@@ -16,7 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
 
-enum class Page { HOME, SETTINGS, MEMORIES, CLOUD, RECIPES }
+enum class Page { HOME, SETTINGS, MEMORIES, CLOUD, RECIPES, LOOK }
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as OpenVoiceApp
@@ -25,10 +25,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
+        app.activityLog // Starts keeping track, whichever dashboard is showing.
         if (savedInstanceState == null) handle(intent)
         setContent {
-            OpenVoiceTheme {
-                val preferences by app.settings.flow.collectAsStateWithLifecycle()
+            val preferences by app.settings.flow.collectAsStateWithLifecycle()
+            OpenVoiceTheme(preferences.theme, preferences.glass) {
                 var page by rememberSaveable { mutableStateOf(Page.HOME) }
                 val access = rememberAccess()
 
@@ -44,6 +45,8 @@ class MainActivity : ComponentActivity() {
                     page == Page.MEMORIES -> MemoriesScreen(app.memory, onBack = { page = Page.SETTINGS })
                     page == Page.CLOUD -> CloudScreen(app, onBack = { page = Page.SETTINGS })
                     page == Page.RECIPES -> RecipesScreen(app.recipes, onBack = { page = Page.SETTINGS })
+                    page == Page.LOOK -> LookScreen(app, onBack = { page = Page.SETTINGS })
+                    preferences.jarvis -> JarvisScreen(app, access, preferences, onSettings = { page = Page.SETTINGS })
                     else -> HomeScreen(app, access, onSettings = { page = Page.SETTINGS })
                 }
             }

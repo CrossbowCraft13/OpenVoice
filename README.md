@@ -19,6 +19,8 @@ A voice assistant for Android that runs on your phone. It hears "Hey OpenVoice",
 | "Why is the sky blue?" | Answers with a language model on the phone or in the cloud, if you added one |
 | "Find the pizza place Ana sent me and show me the way" | Works through your apps step by step, if you turned on phone control |
 
+**Make it yours:** Settings, then Customize, has a JARVIS dashboard with a fluid assistant in place of the chat, six gradient themes, and transparent liquid glass.
+
 You can also type instead of talking, make OpenVoice your phone's assistant app, or start it with a headset button.
 
 ## Install
