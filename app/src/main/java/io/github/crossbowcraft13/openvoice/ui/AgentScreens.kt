@@ -1,5 +1,7 @@
 package io.github.crossbowcraft13.openvoice.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,14 +31,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.crossbowcraft13.openvoice.AgentControl
 import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.Preferences
 import io.github.crossbowcraft13.openvoice.R
 import io.github.crossbowcraft13.openvoice.agent.RecipeBook
+import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay
+import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay.State
 
 /** The row in settings that leads to the cloud page. */
 @Composable
@@ -93,6 +101,19 @@ fun AgentSettings(app: OpenVoiceApp, preferences: Preferences, access: Access, o
         )
         if (!access.screenControl) ScreenControlRow(access)
     }
+    if (preferences.agentControl != AgentControl.OFF) BackgroundApps(app)
+    if (preferences.cloudModel != null) Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Say what it's doing", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Speaks its main steps while it works.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(preferences.speakSteps, { on -> app.settings.update { it.copy(speakSteps = on) } })
+    }
     if (recipes.isNotEmpty()) OutlinedButton(onRecipes, Modifier.padding(top = 12.dp)) { Text("What it has learned (${recipes.size})") }
 
     if (confirming) AlertDialog(
@@ -107,6 +128,48 @@ fun AgentSettings(app: OpenVoiceApp, preferences: Preferences, access: Access, o
         confirmButton = { TextButton({ choose(AgentControl.FULL); confirming = false }) { Text("Allow full control") } },
         dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } },
     )
+}
+
+/** Whether apps can be used out of sight, and how to get there. */
+@Composable
+private fun BackgroundApps(app: OpenVoiceApp) {
+    val state by app.hiddenDisplay.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Shizuku may have been installed or started in the meantime.
+    LifecycleResumeEffect(Unit) {
+        app.hiddenDisplay.refresh()
+        onPauseOrDispose { }
+    }
+    fun open(intent: Intent?) {
+        try {
+            context.startActivity(intent ?: return)
+        } catch (_: ActivityNotFoundException) {
+            // No browser. The text names the app to look for.
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Background apps", style = MaterialTheme.typography.titleMedium)
+            Text(
+                when (state) {
+                    State.UNSUPPORTED -> "Needs Android 14. On this phone it opens the app on your screen, then brings you back to where you were."
+                    State.MISSING -> "Android only allows this with the free Shizuku app. Without it, OpenVoice opens the app on your screen, then brings you back to where you were."
+                    State.STOPPED -> "Start Shizuku to let OpenVoice use apps without showing them. It has to be started again after a restart of the phone."
+                    State.NOT_ALLOWED -> "Shizuku is running. Allow OpenVoice to use it."
+                    State.READY -> "On. OpenVoice uses apps out of sight and tells you what it found."
+                },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        when (state) {
+            State.MISSING -> FilledTonalButton({ open(Intent(Intent.ACTION_VIEW, "https://shizuku.rikka.app/download/".toUri())) }) { Text("Get it") }
+            State.STOPPED -> FilledTonalButton({ open(context.packageManager.getLaunchIntentForPackage(HiddenDisplay.SHIZUKU)) }) { Text("Open") }
+            State.NOT_ALLOWED -> FilledTonalButton(app.hiddenDisplay::askPermission) { Text("Allow") }
+            State.UNSUPPORTED, State.READY -> Unit
+        }
+    }
 }
 
 /** The recipes the agent wrote for itself. */

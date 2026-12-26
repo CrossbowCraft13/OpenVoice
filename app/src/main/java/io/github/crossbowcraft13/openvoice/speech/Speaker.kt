@@ -39,6 +39,8 @@ class Speaker(private val context: Context) {
     /** False when the phone has no engine with an offline voice. Replies are then shown but not spoken. */
     val available: Boolean get() = engine.value != Engine.MISSING
 
+    val isBusy: Boolean get() = pending.value > 0
+
     private fun configure(): Boolean = runCatching {
         tts.setAudioAttributes(attributes)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {

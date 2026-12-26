@@ -39,13 +39,22 @@ class AgentPartsTest {
 
     @Test fun `the instructions fit the control the user allows`() {
         val recipe = listOf(Recipe("send-photo", "Sends a photo", "secret steps"))
-        assertTrue(Agent.instructions(AgentControl.FULL, recipe).contains("send-photo: Sends a photo"))
-        assertFalse(Agent.instructions(AgentControl.FULL, recipe).contains("secret steps"))
-        assertTrue(Agent.instructions(AgentControl.OFF, emptyList()).contains("can't see or operate the screen"))
+        assertTrue(Agent.instructions(AgentControl.FULL, true, recipe).contains("send-photo: Sends a photo"))
+        assertFalse(Agent.instructions(AgentControl.FULL, true, recipe).contains("secret steps"))
+        assertTrue(Agent.instructions(AgentControl.OFF, true, emptyList()).contains("can't see or operate the screen"))
+        assertTrue(Agent.instructions(AgentControl.FULL, true, emptyList()).contains("Use research"))
+        assertFalse(Agent.instructions(AgentControl.FULL, false, emptyList()).contains("Use research"))
+        assertFalse(Agent.instructions(AgentControl.OFF, true, emptyList()).contains("background"))
     }
 
-    private fun goesToAgent(text: String, answers: Boolean = false, control: Boolean = true) =
-        Assistant.belongsToAgent(CommandParser.parse(text), answers, control)
+    private fun goesToAgent(text: String, answers: Boolean = false, control: Boolean = true, research: Boolean = false) =
+        Assistant.belongsToAgent(CommandParser.parse(text), answers, control, research)
+
+    @Test fun `web searches are answered instead of opening a browser`() {
+        assertTrue(goesToAgent("Search the web for pasta recipes", control = false, research = true))
+        assertFalse(goesToAgent("Search the web for pasta recipes"))
+        assertFalse(goesToAgent("Set a timer for five minutes", research = true))
+    }
 
     @Test fun `instant commands stay instant`() {
         for (text in listOf("Open Spotify", "Set a timer for five minutes", "Open YouTube and turn the volume down", "Go home", "Scroll down"))

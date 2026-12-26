@@ -9,6 +9,16 @@ mkdir -p "$results"
 
 adb install -r "$(find "$apks" -name '*androidTest*.apk' | head -1)"
 adb install -r "$(find "$apks" -name 'app-debug.apk' | head -1)"
+# Background apps need Shizuku. On these versions it is started the way its own instructions say.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 34 ]; then
+    curl -fsSL --retry 3 -o shizuku.apk https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk
+    echo "6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f  shizuku.apk" | sha256sum -c
+    adb install -r shizuku.apk
+    # Granted before it starts, because it reads the permissions then.
+    adb shell pm grant "$package.debug" moe.shizuku.manager.permission.API_V23
+    folder=$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d '\r' | sed 's/^package://; s/base.apk$//')
+    adb shell "${folder}lib/x86_64/libshizuku.so"
+fi
 if [ -f test.gguf ]; then
     adb push test.gguf /data/local/tmp/openvoice-test.gguf
     adb shell chmod 644 /data/local/tmp/openvoice-test.gguf

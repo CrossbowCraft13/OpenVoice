@@ -22,6 +22,25 @@ class CloudBrain(val provider: Provider, val model: String, private val base: St
 
     suspend fun ask(system: String, tools: List<ToolSpec>, history: List<JSONObject>): Reply =
         wire.read(Http.json(base + wire.path, wire.headers(key), wire.request(model, system, tools, history)))
+
+    /** Whether the provider can search the web by itself. */
+    val canResearch: Boolean get() = Research.isOffered(provider)
+
+    /** Answers [question] from the web and lists where the answer came from. */
+    suspend fun research(question: String): String {
+        val call = Research.call(provider, model, key, question)
+        val address = if (provider == Provider.GEMINI) base.removeSuffix("/openai") + call.path else base + call.path
+        var response = Http.json(address, call.headers, call.body)
+        // Claude pauses long searches. Sending its unfinished answer back lets it go on.
+        repeat(3) {
+            if (response.optString("stop_reason") != "pause_turn") return@repeat
+            call.body.getJSONArray("messages").put(JSONObject().put("role", "assistant").put("content", response.getJSONArray("content")))
+            response = Http.json(address, call.headers, call.body)
+        }
+        val answer = call.read(response).trim().ifEmpty { throw CloudException("The search found no answer") }
+        val sources = Research.sources(response)
+        return if (sources.isEmpty()) answer else answer + "\n\nSources:\n" + sources.joinToString("\n") { (title, url) -> "- $title: $url" }
+    }
 }
 
 /** Which cloud provider is connected, with its key kept encrypted on the phone. */

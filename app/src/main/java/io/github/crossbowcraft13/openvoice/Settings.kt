@@ -28,6 +28,7 @@ data class Preferences(
     val cloudModel: String? = null,
     val customServer: String? = null,
     val agentControl: AgentControl = AgentControl.OFF,
+    val speakSteps: Boolean = true,
 )
 
 class Settings(context: Context) {
@@ -49,6 +50,7 @@ class Settings(context: Context) {
         cloudModel = store.getString("cloudModel", null),
         customServer = store.getString("customServer", null),
         agentControl = AgentControl.entries.find { it.name == store.getString("agentControl", null) } ?: AgentControl.OFF,
+        speakSteps = store.getBoolean("speakSteps", true),
     )
 
     @Synchronized
@@ -66,6 +68,7 @@ class Settings(context: Context) {
             putString("cloudModel", new.cloudModel)
             putString("customServer", new.customServer)
             putString("agentControl", new.agentControl.name)
+            putBoolean("speakSteps", new.speakSteps)
         }
         state.value = new
     }

@@ -48,8 +48,11 @@ import java.time.format.FormatStyle
 
 enum class Phase { OFF, WAITING, LISTENING, THINKING, SPEAKING }
 
-/** What the agent is doing right now, and the question it is waiting on, if any. */
-data class Work(val step: String, val question: String? = null)
+/**
+ * What the agent is doing right now, and the question it is waiting on, if any.
+ * It is [quiet] while nothing happens on the user's screen.
+ */
+data class Work(val step: String, val question: String? = null, val quiet: Boolean = false)
 
 data class Line(val id: Long, val fromUser: Boolean, val text: String)
 
@@ -161,7 +164,7 @@ class Assistant(
         val answersAgent = agentAsked
         agentAsked = false
         val commands = CommandParser.parse(text)
-        if (asked == null && agent.ready && belongsToAgent(commands, answersAgent, agent.controlsScreen)) {
+        if (asked == null && agent.ready && belongsToAgent(commands, answersAgent, agent.controlsScreen, agent.canResearch)) {
             askAgent(text)
             return
         }
@@ -375,15 +378,25 @@ class Assistant(
 
     private suspend fun askAgent(text: String) {
         val line = addLine(false, "")
+        var narration: Job? = null
         val hands = object : Hands {
-            override fun step(text: String) {
-                currentWork.value = Work(text)
+            override suspend fun step(text: String, aloud: Boolean, quiet: Boolean) {
+                currentWork.value = Work(text, quiet = quiet)
                 updateLine(line, "$text\u2026")
+                // Steps can be faster than speech, so the ones that come while it talks are only shown.
+                if (!aloud || !settings.current.speakSteps || !settings.current.speakReplies || speaker.isBusy) return
+                speak("$text.")
+                narration?.cancel()
+                narration = scope.launch {
+                    speaker.awaitSilence()
+                    if (currentWork.value?.question == null) phase.value = Phase.THINKING
+                }
             }
 
             override suspend fun approve(question: String): Boolean {
                 val answer = CompletableDeferred<Boolean>().also { approval = it }
                 val before = currentWork.value
+                narration?.cancel()
                 currentWork.value = Work(before?.step.orEmpty(), question)
                 updateLine(line, question)
                 speak(question)
@@ -407,7 +420,7 @@ class Assistant(
 
             override suspend fun command(command: Command): String = execute(command, emptyList()).orEmpty().ifEmpty { "Done." }
         }
-        currentWork.value = Work("Thinking")
+        currentWork.value = Work("Thinking", quiet = true)
         val reply = try {
             agent.run(text, phone.isLocked(), hands)
         } catch (e: CancellationException) {
@@ -419,6 +432,7 @@ class Assistant(
             Log.e("OpenVoice", "The agent failed", e)
             "Sorry, something went wrong with that."
         } finally {
+            narration?.cancel()
             currentWork.value = null
         }
         updateLine(line, reply)
@@ -529,9 +543,11 @@ class Assistant(
          * Built-in commands are instant, so they stay the first choice. The agent takes over when it asked
          * something, and for tasks inside an app, such as "open YouTube and search for cats".
          */
-        internal fun belongsToAgent(commands: List<Command>, answersAgent: Boolean, controlsScreen: Boolean): Boolean {
+        internal fun belongsToAgent(commands: List<Command>, answersAgent: Boolean, controlsScreen: Boolean, canResearch: Boolean): Boolean {
             val only = commands.singleOrNull()
             if (answersAgent && (only is Command.Ask || only == Command.Yes || only == Command.No)) return true
+            // An answer is better than a browser full of results.
+            if (canResearch && only is Command.WebSearch) return true
             if (!controlsScreen) return false
             if (only == Command.ReadScreen) return true
             return commands.firstOrNull() is Command.OpenApp && commands.drop(1).any {
