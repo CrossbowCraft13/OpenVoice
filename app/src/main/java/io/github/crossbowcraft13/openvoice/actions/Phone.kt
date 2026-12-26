@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -40,6 +41,14 @@ class AppNotFoundException(message: String) : PhoneException(message)
 /** Does things with the phone through ordinary Android calls. */
 class Phone(private val context: Context, private val isAppVisible: () -> Boolean) {
     private val audio = context.getSystemService(AudioManager::class.java)
+
+    /** Set when a call, music or directions were started here. They can take a moment to be heard. */
+    @Volatile
+    var startedSound = false
+
+    /** Whether there is a call, or another app is playing music or a video. OpenVoice's own voice doesn't count. */
+    fun isMakingSound(): Boolean = audio.mode != AudioManager.MODE_NORMAL ||
+        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }
 
     fun isLocked(): Boolean = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
 
@@ -167,6 +176,7 @@ class Phone(private val context: Context, private val isAppVisible: () -> Boolea
             MediaKey.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT
             MediaKey.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
         }
+        if (key != MediaKey.PAUSE) startedSound = true
         val now = SystemClock.uptimeMillis()
         audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
         audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
@@ -177,7 +187,7 @@ class Phone(private val context: Context, private val isAppVisible: () -> Boolea
             .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
             .putExtra(SearchManager.QUERY, query),
         "I couldn't find a music app that can play $query.",
-    )
+    ).also { startedSound = true }
 
     fun has(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -208,6 +218,7 @@ class Phone(private val context: Context, private val isAppVisible: () -> Boolea
             Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", contact.number, null)),
             "This device can't make calls.",
         )
+        startedSound = true
     }
 
     /** True when the message was sent, false when a messaging app was opened with it filled in. */
@@ -238,7 +249,7 @@ class Phone(private val context: Context, private val isAppVisible: () -> Boolea
     fun navigate(place: String) = open(
         Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(place)}".toUri()),
         "I couldn't find a maps app.",
-    )
+    ).also { startedSound = true }
 
     fun openSettings(page: SettingsPage) = open(
         Intent(

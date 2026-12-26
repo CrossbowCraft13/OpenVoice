@@ -30,6 +30,8 @@ data class Preferences(
     val wakePhrases: List<String> = listOf(WakePhrases.DEFAULT),
     val sensitivity: WakeSensitivity = WakeSensitivity.NORMAL,
     val speakReplies: Boolean = true,
+    /** After a spoken request, asks what else to do and listens again without a wake phrase. */
+    val keepTalking: Boolean = true,
     val speechRate: Float = 1.0f,
     /** The name of a [NaturalVoice][io.github.crossbowcraft13.openvoice.speech.NaturalVoice] or of a voice on the phone. Null is the phone's usual voice. */
     val voice: String? = null,
@@ -65,6 +67,7 @@ class Settings(context: Context) {
         sensitivity = runCatching { WakeSensitivity.valueOf(store.getString("sensitivity", "NORMAL")!!) }
             .getOrDefault(WakeSensitivity.NORMAL),
         speakReplies = store.getBoolean("speakReplies", true),
+        keepTalking = store.getBoolean("keepTalking", true),
         speechRate = store.getFloat("speechRate", 1.0f),
         voice = store.getString("voice", null),
         tone = Tone.entries.find { it.name == store.getString("tone", null) } ?: Tone.NATURAL,
@@ -91,6 +94,7 @@ class Settings(context: Context) {
             putString("wakePhrases", new.wakePhrases.joinToString("\n"))
             putString("sensitivity", new.sensitivity.name)
             putBoolean("speakReplies", new.speakReplies)
+            putBoolean("keepTalking", new.keepTalking)
             putFloat("speechRate", new.speechRate)
             putString("voice", new.voice)
             putString("tone", new.tone.name)

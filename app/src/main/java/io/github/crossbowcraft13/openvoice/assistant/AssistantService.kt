@@ -110,7 +110,10 @@ class AssistantService : Service() {
                     val wanted = app.settings.current
                     if (!wanted.wakeWord) break
                     assistant.phase.value = Phase.WAITING
-                    input.open()
+                    if (!openMicrophone(input)) {
+                        delay(2_000)
+                        continue
+                    }
                     val stop = {
                         val now = app.settings.current
                         !scope.isActive || listenNow.get() || !now.wakeWord || now.sensitivity != wanted.sensitivity ||
@@ -132,7 +135,10 @@ class AssistantService : Service() {
                 }
                 listenNow.set(false)
                 stopListening.set(false)
-                input.open()
+                if (!openMicrophone(input)) {
+                    assistant.dropQuestion()
+                    continue
+                }
                 assistant.phase.value = Phase.LISTENING
                 buzz()
                 val text = hearing.listen(woken, onWriting = { assistant.phase.value = if (it) Phase.THINKING else Phase.LISTENING }) {
@@ -145,14 +151,14 @@ class AssistantService : Service() {
                     assistant.dropQuestion()
                     continue
                 }
-                val job = scope.launch { assistant.handle(text) }
+                val job = scope.launch { assistant.handle(text, spoken = true) }
                 responding = job
                 if (listenNow.get()) job.cancel()
                 while (job.isActive) {
                     if (withTimeoutOrNull(200) { job.join() } == null) hearApproval(hearing, input, job)
                 }
                 responding = null
-                if (assistant.question.value != null || assistant.agentAsked) listenNow.set(true)
+                if (assistant.question.value != null || assistant.agentAsked || assistant.expectsMore) listenNow.set(true)
             }
         } catch (e: IllegalStateException) {
             Log.w("OpenVoice", "Listening stopped", e)
@@ -166,11 +172,21 @@ class AssistantService : Service() {
         }
     }
 
+    /** False while another app has the microphone. That passes, so it must not end the listening for good. */
+    private fun openMicrophone(input: AudioInput): Boolean = try {
+        input.open()
+        problemState.value = null
+        true
+    } catch (e: IllegalStateException) {
+        Log.w("OpenVoice", "The microphone can't be opened now", e)
+        problemState.value = e.message
+        false
+    }
+
     /** While the agent waits for a yes or no, lets the user say it. */
     private fun hearApproval(hearing: Ears, input: AudioInput, job: Job) {
         val waiting = { job.isActive && !listenNow.get() && !stopListening.get() && assistant.hearsApproval }
-        if (!waiting()) return
-        input.open()
+        if (!waiting() || !openMicrophone(input)) return
         assistant.phase.value = Phase.LISTENING
         buzz()
         val text = hearing.listen(null) { !waiting() }
