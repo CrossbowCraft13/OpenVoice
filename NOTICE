@@ -24,9 +24,14 @@ This product includes software from the following open-source projects:
 - Moonshine English speech recognition model (MIT) - https://github.com/moonshine-ai/moonshine
 - Silero VAD (MIT) - https://github.com/snakers4/silero-vad
 - Zipformer keyword spotting model from the k2-fsa project - https://github.com/k2-fsa/sherpa-onnx
+- Apache Commons Compress (Apache 2.0) - https://commons.apache.org/proper/commons-compress/
 - Jetpack Compose and Material 3 (Apache 2.0) - https://developer.android.com/jetpack/compose
 - Kotlin and Kotlin Coroutines (Apache 2.0) - https://kotlinlang.org
 
 The agent's design (a tool loop with saved notes and self-written recipes) is inspired by
 Hermes Agent by Nous Research (https://github.com/NousResearch/hermes-agent, MIT License).
 It contains no code from that project.
+
+Optional download, not part of the app:
+
+- Supertonic 3 voices by Supertone Inc. (OpenRAIL-M, which restricts some uses) - https://huggingface.co/Supertone/supertonic-3

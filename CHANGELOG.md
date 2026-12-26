@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- A choice of voices for spoken replies: ten natural voices that work offline after one 129 MB download, and every offline English voice already on the phone.
+- Tones: natural, calm, cheerful, formal and brisk. They change how the voice sounds and how the assistant words its answers.
+
 ## [2.1.0] — Unreleased
 
 ### Added

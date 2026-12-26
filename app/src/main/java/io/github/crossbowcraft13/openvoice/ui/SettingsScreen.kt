@@ -51,9 +51,9 @@ import io.github.crossbowcraft13.openvoice.BuildConfig
 import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.R
 import io.github.crossbowcraft13.openvoice.WakeSensitivity
+import io.github.crossbowcraft13.openvoice.download.DownloadState
 import io.github.crossbowcraft13.openvoice.llm.LanguageModels
 import io.github.crossbowcraft13.openvoice.llm.ModelOffer
-import io.github.crossbowcraft13.openvoice.llm.ModelState
 import io.github.crossbowcraft13.openvoice.memory.MemoryStore
 import kotlinx.coroutines.launch
 
@@ -88,10 +88,11 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
             Toggle(
                 "Speak replies",
                 if (app.speaker.available) "Uses an offline voice on your phone."
-                else "No offline English voice found. Install one in Android's text to speech settings.",
+                else "No offline English voice found. Get the natural voices below, or install one in Android's text to speech settings.",
                 preferences.speakReplies,
             ) { on -> app.settings.update { it.copy(speakReplies = on) } }
             if (preferences.speakReplies) {
+                VoiceAndTone(app, preferences)
                 var rate by remember { mutableFloatStateOf(preferences.speechRate) }
                 Text("Speaking speed", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
                 Slider(rate, { rate = it }, valueRange = 0.6f..1.8f, onValueChangeFinished = { app.settings.update { it.copy(speechRate = rate) } })
@@ -118,7 +119,7 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
 
             Heading("Privacy")
             Text(
-                if (preferences.cloudModel == null) "Speech, commands and memories are handled on this phone. OpenVoice only goes online to look for updates and to download a language model you choose."
+                if (preferences.cloudModel == null) "Speech, commands and memories are handled on this phone. OpenVoice only goes online to look for updates and to download a language model or voices you choose."
                 else "Your voice is turned into text on this phone. Questions and tasks go to ${preferences.cloudProvider?.title} as text, with any notes it looks up for them" +
                     (if (preferences.agentControl == AgentControl.OFF) "." else " and what is on your screen while it works.") +
                     " Simple commands such as timers stay on this phone. OpenVoice also goes online to look for updates.",
@@ -152,7 +153,7 @@ private fun Models(models: LanguageModels, selected: String?, onTurnOff: () -> U
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     for (offer in LanguageModels.OFFERS) {
-        Model(offer, states[offer.fileName] ?: ModelState.Missing, offer.fileName == selected, offer == models.recommended, models)
+        Model(offer, states[offer.fileName] ?: DownloadState.Missing, offer.fileName == selected, offer == models.recommended, models)
         HorizontalDivider()
     }
     Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +166,7 @@ private fun Models(models: LanguageModels, selected: String?, onTurnOff: () -> U
 }
 
 @Composable
-private fun Model(offer: ModelOffer, state: ModelState, inUse: Boolean, recommended: Boolean, models: LanguageModels) {
+private fun Model(offer: ModelOffer, state: DownloadState, inUse: Boolean, recommended: Boolean, models: LanguageModels) {
     val size = Formatter.formatShortFileSize(LocalContext.current, offer.bytes)
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -175,18 +176,18 @@ private fun Model(offer: ModelOffer, state: ModelState, inUse: Boolean, recommen
                 Text("${offer.about} $size.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when (state) {
-                ModelState.Missing, is ModelState.Failed -> Button({ models.download(offer) }) { Text("Get") }
-                is ModelState.Downloading -> TextButton({ models.cancel(offer) }) { Text("Cancel") }
-                ModelState.Checking -> Text("Checking\u2026", style = MaterialTheme.typography.bodyMedium)
-                ModelState.Ready -> {
+                DownloadState.Missing, is DownloadState.Failed -> Button({ models.download(offer) }) { Text("Get") }
+                is DownloadState.Downloading -> TextButton({ models.cancel(offer) }) { Text("Cancel") }
+                DownloadState.Checking -> Text("Checking\u2026", style = MaterialTheme.typography.bodyMedium)
+                DownloadState.Ready -> {
                     if (inUse) Text("In use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     else TextButton({ models.use(offer) }) { Text("Use") }
                     IconButton({ models.delete(offer) }) { Icon(painterResource(R.drawable.ic_delete), "Delete ${offer.title}") }
                 }
             }
         }
-        if (state is ModelState.Downloading) LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth().padding(top = 8.dp))
-        if (state is ModelState.Failed) Text(state.reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (state is DownloadState.Downloading) LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth().padding(top = 8.dp))
+        if (state is DownloadState.Failed) Text(state.reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

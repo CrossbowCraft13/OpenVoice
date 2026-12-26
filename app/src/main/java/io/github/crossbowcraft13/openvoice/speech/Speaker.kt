@@ -6,18 +6,21 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
+import io.github.crossbowcraft13.openvoice.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
- * Speaks replies with the phone's own text to speech engine. Voices that need the
- * network are never used, so replies stay on the device.
+ * Speaks replies in the voice and tone from the settings, with the downloaded natural voices or the
+ * phone's own text to speech engine. Voices that need the network are never used, so replies stay on the device.
  */
-class Speaker(private val context: Context) {
+class Speaker(context: Context, private val settings: Settings, private val naturalVoices: NaturalVoices) {
     private enum class Engine { STARTING, READY, MISSING }
 
     private val engine = MutableStateFlow(Engine.STARTING)
@@ -30,14 +33,24 @@ class Speaker(private val context: Context) {
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes).build()
     private var counter = 0
+    private val natural = NaturalEngine(attributes)
+
+    private var usualVoice: Voice? = null
+    private val offlineVoices = MutableStateFlow<List<PhoneVoice>>(emptyList())
+
+    /** The phone's own English voices that work offline. Empty until its engine has started. */
+    val phoneVoices: StateFlow<List<PhoneVoice>> = offlineVoices
 
     private val tts: TextToSpeech = TextToSpeech(context) { status ->
         if (status == TextToSpeech.SUCCESS && configure()) engine.value = Engine.READY
         else engine.value = Engine.MISSING
     }
 
-    /** False when the phone has no engine with an offline voice. Replies are then shown but not spoken. */
-    val available: Boolean get() = engine.value != Engine.MISSING
+    /** False when there is no offline voice at all. Replies are then shown but not spoken. */
+    val available: Boolean get() = engine.value != Engine.MISSING || naturalVoice() != null
+
+    /** The chosen natural voice and the files it needs, or null when the phone's engine should speak. */
+    private fun naturalVoice() = NaturalVoice.find(settings.current.voice)?.let { voice -> naturalVoices.installed?.let { voice to it } }
 
     private fun configure(): Boolean = runCatching {
         tts.setAudioAttributes(attributes)
@@ -58,7 +71,8 @@ class Speaker(private val context: Context) {
         val voice = offline.firstOrNull { it.name == current?.name }
             ?: offline.filter { it.locale.country == home.country }.maxByOrNull { it.quality }
             ?: offline.maxByOrNull { it.quality }
-        if (voice != null) tts.voice = voice
+        usualVoice = voice
+        offlineVoices.value = nameVoices(offline.map { it.name to it.locale })
         voice != null
     }.onFailure { Log.w("OpenVoice", "Text to speech is not usable", it) }.getOrDefault(false)
 
@@ -70,16 +84,48 @@ class Speaker(private val context: Context) {
     /** Adds [text] to what is being spoken. Returns at once. */
     suspend fun enqueue(text: String, rate: Float) {
         if (text.isBlank()) return
-        // The engine can take a few seconds to start after boot.
-        val state = withTimeoutOrNull(5_000) { engine.first { it != Engine.STARTING } }
-        if (state != Engine.READY) return
-        if (pending.value == 0) audio.requestAudioFocus(focus)
-        tts.setSpeechRate(rate)
+        val tone = settings.current.tone
+        val chosen = naturalVoice()
+        if (chosen == null) {
+            // The engine can take a few seconds to start after boot.
+            withTimeoutOrNull(5_000) { engine.first { it != Engine.STARTING } }
+            speakWithPhone(text, rate, tone)
+            return
+        }
+        val (voice, pack) = chosen
+        starting()
+        natural.speak(text, pack, voice, rate * tone.speed, tone.pitch) { spoken ->
+            if (!spoken) speakWithPhone(text, rate, tone)
+            finished()
+        }
+    }
+
+    private fun speakWithPhone(text: String, rate: Float, tone: Tone) {
+        if (engine.value != Engine.READY) return
+        runCatching { tts.voices.orEmpty().find { it.name == settings.current.voice } }.getOrNull().let { it ?: usualVoice }
+            ?.let { tts.voice = it }
+        tts.setSpeechRate(rate * tone.speed)
+        tts.setPitch(tone.pitch)
         for (part in text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1)) {
-            pending.update { it + 1 }
+            starting()
             if (tts.speak(part, TextToSpeech.QUEUE_ADD, null, "openvoice-${counter++}") != TextToSpeech.SUCCESS) finished()
         }
     }
+
+    private fun starting() {
+        if (pending.value == 0) audio.requestAudioFocus(focus)
+        pending.update { it + 1 }
+    }
+
+    /** Stops whatever is being said and lets the user hear the voice and tone in the settings. */
+    suspend fun preview() {
+        stop()
+        val name = NaturalVoice.find(settings.current.voice)?.let { "I'm ${it.title}, and this" } ?: "This"
+        enqueue("Hi. $name is how I sound. What can I do for you?", settings.current.speechRate)
+    }
+
+    /** Gives back the memory of the natural voices. */
+    fun unload() = natural.unload()
 
     /** Waits until everything queued has been spoken or [stop] was called. */
     suspend fun awaitSilence() {
@@ -87,6 +133,7 @@ class Speaker(private val context: Context) {
     }
 
     fun stop() {
+        natural.stop()
         if (engine.value == Engine.READY) tts.stop()
         pending.value = 0
         audio.abandonAudioFocusRequest(focus)
@@ -95,5 +142,14 @@ class Speaker(private val context: Context) {
     private companion object {
         /** Guards against an engine that never reports the end of an utterance. */
         const val MAX_SPEECH_MS = 180_000L
+    }
+}
+
+/** Android gives voices names such as "en-gb-x-rjs-local", so they are listed by country and number instead. */
+internal fun nameVoices(voices: List<Pair<String, Locale>>): List<PhoneVoice> {
+    // "en-US-language" stands for one of the other voices of that country.
+    val real = voices.filterNot { it.first.endsWith("-language") }.ifEmpty { voices }
+    return real.groupBy { it.second.getDisplayCountry(Locale.ENGLISH).ifEmpty { "English" } }.toSortedMap().flatMap { (country, group) ->
+        group.sortedBy { it.first }.mapIndexed { i, (id, _) -> PhoneVoice(id, if (group.size == 1) country else "$country ${i + 1}") }
     }
 }
