@@ -25,7 +25,7 @@ You can also type instead of talking, make OpenVoice your phone's assistant app,
 
 1. Download `OpenVoice-2.0.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
 2. Open OpenVoice and allow the microphone.
-3. Say "Hey OpenVoice" or tap the orange button.
+3. Say "Hey OpenVoice" or tap the orange button. You can choose your own wake words in Settings.
 
 It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone since 2017 has. If you have the old 1.0.0-beta, uninstall it first.
 
@@ -47,12 +47,16 @@ It picks the quietest way that works: its own knowledge, then a web search by th
 
 **Cloud models** come from OpenRouter (browser sign-in, includes Claude, GPT and Gemini), Claude, OpenAI, Gemini, Grok, Groq, or any server that speaks the OpenAI format, such as Mistral, DeepSeek or Ollama on your own computer. The service may charge you. Anthropic doesn't allow other apps to sign in with a Claude subscription, so Claude works through OpenRouter or with a Claude Console key.
 
+## Updates
+
+OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install the version after it by hand.
+
 ## Privacy
 
 - Speech recognition and the wake phrase run on the phone. Audio is never saved.
 - Replies use a voice installed on your phone. OpenVoice skips voices that need the network.
 - Memories are encrypted with a key held by the Android Keystore and left out of backups.
-- There are no analytics. Without a cloud model, the app goes online only to download a language model you pick.
+- There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model you pick.
 - With a cloud model, your questions and tasks go to the service you chose as text, along with any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio and simple commands stay on the phone.
 - Your sign-in or key is encrypted with a key held by the Android Keystore.
 - When the agent looks something up, your cloud provider runs the search and may charge for it. If it reads one particular page, your phone fetches that page directly.

@@ -76,4 +76,65 @@ wait_for "That&apos;s 60\\|That's 60"
 adb exec-out screencap -p > "$results/release.png"
 echo "The release build works."
 
+# Update the debug app the way a phone would, from a local server in place of GitHub.
+debug=$package.debug
+next=$(find "$apks" -name next.apk | head -1)
+feed=$(mktemp -d)
+cp "$next" "$feed/next.apk"
+cat > "$feed/latest.json" <<JSON
+{"tag_name": "v99.0.0", "assets": [{"name": "next.apk", "size": $(stat -c %s "$next"),
+ "digest": "sha256:$(sha256sum "$next" | cut -d' ' -f1)", "browser_download_url": "http://127.0.0.1:8099/next.apk"}]}
+JSON
+python3 -m http.server 8099 --bind 127.0.0.1 --directory "$feed" > "$results/feed.txt" 2>&1 &
+server=$!
+trap 'kill $server' EXIT
+adb reverse tcp:8099 tcp:8099
+version() { adb shell dumpsys package "$debug" | grep -m1 -o 'versionName=.*' | tr -d '\r'; }
+updated() {
+    for _ in $(seq 60); do
+        if [ "$(version)" = versionName=99.0.0 ]; then return 0; fi
+        sleep 2
+    done
+    echo "Still at $(version)"
+    adb exec-out screencap -p > "$results/update-failed.png"
+    adb logcat -d | grep -iE 'OpenVoice|PackageInstaller' | tail -40
+    return 1
+}
+adb shell appops set "$debug" REQUEST_INSTALL_PACKAGES allow
+adb shell pm grant "$debug" android.permission.RECORD_AUDIO
+adb shell pm grant "$debug" android.permission.POST_NOTIFICATIONS || true
+adb shell am start -W -n "$debug/$package.ui.MainActivity"
+if screen | grep -q "Start using OpenVoice"; then tap "Start using OpenVoice"; fi
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 31 ]; then
+    # Nobody touches the phone: Android runs the two background jobs.
+    adb shell input keyevent KEYCODE_HOME
+    sleep 3
+    adb shell cmd jobscheduler run -f "$debug" 1
+    for _ in $(seq 60); do
+        if adb shell cmd jobscheduler run -f "$debug" 2 | grep -q Running; then break; fi
+        sleep 2
+    done
+    updated
+else
+    # Older Android always asks. The user starts it from the home screen.
+    adb shell cmd jobscheduler run -f "$debug" 1
+    wait_for "Install 99.0.0"
+    adb exec-out screencap -p > "$results/update-banner.png"
+    tap "Install 99.0.0"
+    wait_for 'package="com.[a-z.]*packageinstaller"'
+    for label in Install INSTALL Update UPDATE; do
+        if screen | grep -q "text=\"$label\""; then tap "$label"; break; fi
+    done
+    updated
+fi
+for _ in $(seq 30); do
+    if adb shell dumpsys notification --noredact | grep "OpenVoice was updated to 99.0.0" > /dev/null; then break; fi
+    sleep 1
+done
+adb shell dumpsys notification --noredact | grep "OpenVoice was updated to 99.0.0" > /dev/null
+adb shell cmd statusbar expand-notifications
+sleep 2
+adb exec-out screencap -p > "$results/update-done.png"
+echo "The app updated itself."
+
 grep -q '^OK (' "$results/tests.txt"

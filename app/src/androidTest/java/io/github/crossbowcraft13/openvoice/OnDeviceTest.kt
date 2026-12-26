@@ -3,7 +3,9 @@ package io.github.crossbowcraft13.openvoice
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +21,7 @@ import io.github.crossbowcraft13.openvoice.speech.AudioInput
 import io.github.crossbowcraft13.openvoice.speech.Ears
 import io.github.crossbowcraft13.openvoice.speech.Microphone
 import io.github.crossbowcraft13.openvoice.speech.SAMPLE_RATE
+import io.github.crossbowcraft13.openvoice.speech.WakePhrases
 import io.github.crossbowcraft13.openvoice.ui.MainActivity
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -26,6 +29,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -88,8 +92,56 @@ class OnDeviceTest {
 
     @Test fun ordinaryTalkDoesNotWakeIt() {
         val ears = Ears(app.assets, Recording("set_volume.wav", thenSilence = false))
-        assertFalse(ears.awaitWakePhrase(WakeSensitivity.HIGH) { false })
+        assertNull(ears.awaitWakePhrase(listOf(WakePhrases.DEFAULT, "Hey Jarvis"), WakeSensitivity.HIGH) { false })
         ears.release()
+    }
+
+    @Test fun answersToACustomWakePhrase() {
+        AssistantService.inputFactory = { Recording("jarvis_and_time.wav") }
+        app.settings.update { it.copy(wakeWord = true, wakePhrases = listOf("Computer", "Hey Jarvis")) }
+        waitUntil("an answer") { replies().any { it.startsWith("It's ") } }
+        val asked = app.assistant.lines.value.first().text
+        assertFalse(asked, asked.contains("Jarvis", ignoreCase = true))
+    }
+
+    @Test fun onlyChosenPhrasesWakeIt() {
+        val ears = Ears(app.assets, Recording("wake_and_time.wav", thenSilence = false))
+        assertNull(ears.awaitWakePhrase(listOf("Hey Jarvis"), WakeSensitivity.NORMAL) { false })
+        ears.release()
+    }
+
+    @Test fun tryingOutReportsThePhraseWithoutRunningACommand() {
+        AssistantService.inputFactory = { Recording("jarvis_and_time.wav") }
+        AssistantService.tryingOut = true
+        try {
+            app.settings.update { it.copy(wakeWord = true, wakePhrases = listOf("Hey Jarvis")) }
+            waitUntil("the phrase") { AssistantService.heard.value?.phrase == "Hey Jarvis" }
+            SystemClock.sleep(3_000)
+            assertEquals(Phase.WAITING, app.assistant.phase.value)
+            assertTrue(app.assistant.lines.value.isEmpty())
+        } finally {
+            AssistantService.tryingOut = false
+        }
+    }
+
+    @Test fun addsAWakePhraseInSettings() {
+        AssistantService.inputFactory = { Recording("set_volume.wav") }
+        app.settings.update { it.copy(wakeWord = true) }
+        tap("Settings")
+        tap("Add your own")
+        waitUntil("the text box") { find { it.isEditable } != null }
+        find { it.isEditable }!!.performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT,
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Hey Jarvis") },
+        )
+        screenshot("add-wake-word")
+        tap("Add")
+        waitUntil("the new phrase") { app.settings.current.wakePhrases == listOf("Hey Jarvis", WakePhrases.DEFAULT) }
+        waitUntil("the try out dialog") { AssistantService.tryingOut }
+        screenshot("try-wake-word")
+        tap("Done")
+        waitUntil("the dialog to close") { !AssistantService.tryingOut }
+        screenshot("wake-words")
     }
 
     @Test fun remembersThings() {
@@ -273,6 +325,24 @@ class OnDeviceTest {
         runBlocking { assertTrue(screen.tap("Connect")) }
         waitUntil("the sign-in button") { screen.readScreen().any { it == "Sign in with OpenRouter" } }
         screenshot("cloud")
+    }
+
+    private fun find(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null || match(node)) return node
+            return (0 until node.childCount).firstNotNullOfOrNull { search(node.getChild(it)) }
+        }
+        return search(automation.rootInActiveWindow)
+    }
+
+    /** Taps the button labelled exactly [label]. Compose may put the label on a child of the button. */
+    private fun tap(label: String) {
+        fun button(): AccessibilityNodeInfo? {
+            var node = find { it.text?.toString() == label || it.contentDescription?.toString() == label }
+            while (node != null && !node.isClickable) node = node.parent
+            return node
+        }
+        waitUntil("\"$label\"") { button()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }
     }
 
     private fun replies() = app.assistant.lines.value.filter { !it.fromUser }.map { it.text }

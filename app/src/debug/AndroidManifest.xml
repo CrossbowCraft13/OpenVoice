@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets debug builds try updates from a local server. See docs/building.md. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

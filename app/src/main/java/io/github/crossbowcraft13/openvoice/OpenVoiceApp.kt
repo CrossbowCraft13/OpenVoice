@@ -8,6 +8,7 @@ import io.github.crossbowcraft13.openvoice.agent.Agent
 import io.github.crossbowcraft13.openvoice.agent.AgentTools
 import io.github.crossbowcraft13.openvoice.agent.RecipeBook
 import io.github.crossbowcraft13.openvoice.assistant.Assistant
+import io.github.crossbowcraft13.openvoice.assistant.Phase
 import io.github.crossbowcraft13.openvoice.cloud.CloudModels
 import io.github.crossbowcraft13.openvoice.llm.LanguageModels
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
@@ -15,6 +16,8 @@ import io.github.crossbowcraft13.openvoice.memory.MemoryStore
 import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay
 import io.github.crossbowcraft13.openvoice.skill.Skills
 import io.github.crossbowcraft13.openvoice.speech.Speaker
+import io.github.crossbowcraft13.openvoice.update.UpdateNotices
+import io.github.crossbowcraft13.openvoice.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,15 +39,24 @@ class OpenVoiceApp : Application() {
     val hiddenDisplay by lazy { HiddenDisplay(this) }
     private val agent by lazy { Agent(settings, cloud, AgentTools(phone, memory, recipes, settings, cloud, hiddenDisplay), recipes) }
     val assistant by lazy { Assistant(settings, memory, phone, speaker, llama, models, agent, Skills.all, scope) }
+    val updater by lazy { Updater(this, settings, scope) }
 
     /** Whether one of OpenVoice's own screens is showing. */
     val isVisible = MutableStateFlow(false)
     private var visibleActivities = 0
 
+    /** True while closing the app would interrupt the user. */
+    val busy: Boolean
+        get() = isVisible.value || assistant.question.value != null || assistant.work.value != null ||
+            assistant.phase.value !in setOf(Phase.OFF, Phase.WAITING)
+
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) { isVisible.value = ++visibleActivities > 0 }
+            override fun onActivityStarted(activity: Activity) {
+                isVisible.value = ++visibleActivities > 0
+                UpdateNotices.clear(this@OpenVoiceApp)
+            }
             override fun onActivityStopped(activity: Activity) { isVisible.value = --visibleActivities > 0 }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
@@ -52,6 +64,7 @@ class OpenVoiceApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
+        updater.start()
     }
 
     /** The language model is by far the biggest thing in memory, so give it back when Android asks. */

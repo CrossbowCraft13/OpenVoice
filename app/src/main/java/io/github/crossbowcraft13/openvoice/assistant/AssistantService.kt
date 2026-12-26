@@ -31,12 +31,19 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Keeps the microphone open in the background: waits for the wake phrase, listens, and hands over to [Assistant]. */
+/** A wake phrase noticed while trying them out, and how many there have been so far. */
+data class Heard(val phrase: String, val times: Int)
+
+/** Keeps the microphone open in the background: waits for a wake phrase, listens, and hands over to [Assistant]. */
 class AssistantService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val app get() = application as OpenVoiceApp
@@ -56,7 +63,10 @@ class AssistantService : Service() {
             NotificationChannel(CHANNEL, getString(R.string.channel_listening), NotificationManager.IMPORTANCE_LOW)
                 .apply { setShowBadge(false) },
         )
-        scope.launch { assistant.phase.collect { if (loop?.isActive == true) updateNotification(it) } }
+        scope.launch {
+            val phrase = app.settings.flow.map { it.wakePhrases.first() }.distinctUntilChanged()
+            combine(assistant.phase, phrase) { phase, _ -> phase }.collect { if (loop?.isActive == true) updateNotification(it) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -95,7 +105,7 @@ class AssistantService : Service() {
             problemState.value = null
             val hearing = Ears(assets, input) { levelState.value = it }.also { ears = it }
             while (scope.isActive) {
-                var woken = false
+                var woken: String? = null
                 if (!listenNow.getAndSet(false)) {
                     val wanted = app.settings.current
                     if (!wanted.wakeWord) break
@@ -103,14 +113,20 @@ class AssistantService : Service() {
                     input.open()
                     val stop = {
                         val now = app.settings.current
-                        !scope.isActive || listenNow.get() || !now.wakeWord || now.sensitivity != wanted.sensitivity
+                        !scope.isActive || listenNow.get() || !now.wakeWord || now.sensitivity != wanted.sensitivity ||
+                            now.wakePhrases != wanted.wakePhrases
                     }
-                    woken = hearing.awaitWakePhrase(wanted.sensitivity, stop)
-                    if (!woken) {
+                    woken = hearing.awaitWakePhrase(wanted.wakePhrases, wanted.sensitivity, stop)
+                    if (woken == null) {
                         if (!stop()) { // The microphone was taken away. Try again shortly.
                             input.close()
                             delay(2_000)
                         }
+                        continue
+                    }
+                    if (tryingOut) {
+                        buzz()
+                        heardState.update { Heard(woken, (it?.times ?: 0) + 1) }
                         continue
                     }
                 }
@@ -119,7 +135,7 @@ class AssistantService : Service() {
                 input.open()
                 assistant.phase.value = Phase.LISTENING
                 buzz()
-                val text = hearing.listen(woken, onHeard = { assistant.phase.value = Phase.THINKING }) {
+                val text = hearing.listen(woken, onWriting = { assistant.phase.value = if (it) Phase.THINKING else Phase.LISTENING }) {
                     !scope.isActive || stopListening.get()
                 }
                 // Closed while replying, so OpenVoice does not hear itself.
@@ -157,7 +173,7 @@ class AssistantService : Service() {
         input.open()
         assistant.phase.value = Phase.LISTENING
         buzz()
-        val text = hearing.listen(false, onHeard = {}) { !waiting() }
+        val text = hearing.listen(null) { !waiting() }
         input.close()
         levelState.value = 0f
         if (text != null) assistant.answerApproval(text)
@@ -185,14 +201,12 @@ class AssistantService : Service() {
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(
-                getString(
-                    when (phase) {
-                        Phase.OFF, Phase.WAITING -> R.string.notification_waiting
-                        Phase.LISTENING -> R.string.notification_listening
-                        Phase.THINKING -> R.string.notification_thinking
-                        Phase.SPEAKING -> R.string.notification_speaking
-                    },
-                ),
+                when (phase) {
+                    Phase.OFF, Phase.WAITING -> getString(R.string.notification_waiting, app.settings.current.wakePhrases.first())
+                    Phase.LISTENING -> getString(R.string.notification_listening)
+                    Phase.THINKING -> getString(R.string.notification_thinking)
+                    Phase.SPEAKING -> getString(R.string.notification_speaking)
+                },
             )
             .setContentIntent(open)
             .setOngoing(true)
@@ -222,10 +236,21 @@ class AssistantService : Service() {
         /** Why listening stopped by itself, if it did. */
         val problem: StateFlow<String?> = problemState
 
+        /** While on, wake phrases are only reported in [heard] and no command follows. For trying them out in settings. */
+        @Volatile
+        var tryingOut = false
+            set(on) {
+                heardState.value = null
+                field = on
+            }
+
+        private val heardState = MutableStateFlow<Heard?>(null)
+        val heard: StateFlow<Heard?> = heardState
+
         fun canRecord(context: Context) =
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-        /** Starts waiting for the wake phrase. */
+        /** Starts waiting for a wake phrase. */
         fun start(context: Context) = launch(context, null)
 
         /** Listens for a command at once. While already listening, stops instead. */

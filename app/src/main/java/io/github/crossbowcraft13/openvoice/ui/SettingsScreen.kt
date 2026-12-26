@@ -65,10 +65,13 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
     Page("Settings", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Heading("Listening")
-            Toggle("\u201cHey OpenVoice\u201d", "Listens for these words in the background. Uses some battery.", preferences.wakeWord) { on ->
+            Toggle("Wake words", "Listens in the background until you say one. Uses some battery.", preferences.wakeWord) { on ->
                 app.settings.update { it.copy(wakeWord = on) }
             }
             if (preferences.wakeWord) {
+                WakeWords(preferences.wakePhrases, canTry = access.microphone) { change ->
+                    app.settings.update { it.copy(wakePhrases = change(it.wakePhrases)) }
+                }
                 Text("How easily it wakes", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     WakeSensitivity.entries.forEachIndexed { i, choice ->
@@ -110,12 +113,15 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
             AccessRow("Calls and messages", "Contacts, calls and texts.", access.callsAndMessages, "Allow", access.requestCallsAndMessages)
             ScreenControlRow(access)
 
+            Heading("Updates")
+            UpdateSettings(app, preferences.autoUpdate)
+
             Heading("Privacy")
             Text(
-                if (preferences.cloudModel == null) "Speech, commands and memories are handled on this phone. OpenVoice only goes online to download a language model you choose."
+                if (preferences.cloudModel == null) "Speech, commands and memories are handled on this phone. OpenVoice only goes online to look for updates and to download a language model you choose."
                 else "Your voice is turned into text on this phone. Questions and tasks go to ${preferences.cloudProvider?.title} as text, with any notes it looks up for them" +
                     (if (preferences.agentControl == AgentControl.OFF) "." else " and what is on your screen while it works.") +
-                    " Simple commands such as timers stay on this phone.",
+                    " Simple commands such as timers stay on this phone. OpenVoice also goes online to look for updates.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedButton({ onOpen(Page.MEMORIES) }, Modifier.padding(vertical = 12.dp)) {
