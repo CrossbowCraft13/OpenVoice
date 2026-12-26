@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Cloud models from OpenRouter (with browser sign-in), Claude, OpenAI, Gemini, Grok, Groq and any OpenAI-compatible server.
+- An agent that sees the screen and uses other apps to finish a task, with three settings: off, ask first and full control. A floating bar shows each step and can stop it.
+- The agent looks things up in your notes and writes down how it did something, so it is quicker next time.
+
 ## [2.0.0] — 2026-12-25
 
 Rewritten from scratch.

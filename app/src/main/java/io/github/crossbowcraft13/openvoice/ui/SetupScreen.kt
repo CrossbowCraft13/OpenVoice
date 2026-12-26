@@ -37,7 +37,7 @@ fun SetupScreen(access: Access, onDone: () -> Unit) {
                 Text("OpenVoice", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "A voice assistant that works without the internet. What you say is understood on this phone and never leaves it.",
+                    "A voice assistant that works without the internet. What you say is understood on this phone. Nothing is sent anywhere unless you connect a cloud model later.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

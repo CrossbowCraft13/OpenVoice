@@ -25,14 +25,14 @@ interface Vault {
 }
 
 /** AES-256-GCM with a key that never leaves the Android Keystore. */
-class KeystoreVault : Vault {
+class KeystoreVault(private val alias: String = "openvoice-memory") : Vault {
     private val key: SecretKey by lazy {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey) ?: KeyGenerator
+        (store.getKey(alias, null) as? SecretKey) ?: KeyGenerator
             .getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             .apply {
                 init(
-                    KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                         .setKeySize(256)
@@ -53,7 +53,6 @@ class KeystoreVault : Vault {
     }
 
     private companion object {
-        const val ALIAS = "openvoice-memory"
         const val ALGORITHM = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
     }
