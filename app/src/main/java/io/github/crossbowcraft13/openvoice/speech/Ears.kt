@@ -14,11 +14,10 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import io.github.crossbowcraft13.openvoice.WakeSensitivity
-import io.github.crossbowcraft13.openvoice.command.CommandParser
 import kotlin.math.sqrt
 
 /**
- * Hears the wake phrase, finds where a command starts and ends, and writes it down.
+ * Hears a wake phrase, finds where a command starts and ends, and writes it down.
  * All three models ship inside the APK and run on the phone. Not thread safe.
  */
 class Ears(private val assets: AssetManager, private val input: AudioInput, private val onLevel: (Float) -> Unit = {}) {
@@ -54,6 +53,7 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
         ),
     )
 
+    private val pieces = assets.open("wake-pieces.txt").bufferedReader().useLines { WakePieces(it) }
     private var spotter: KeywordSpotter? = null
     private var spotterSensitivity: WakeSensitivity? = null
 
@@ -87,24 +87,31 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
     }
 
     private val frame = FloatArray(FRAME)
-    private val recent = RecentAudio(SAMPLE_RATE * REWIND_MS / 1000)
+    private val recent = RecentAudio(MAX_REWIND_FRAMES * FRAME)
 
-    /** Listens until the wake phrase is heard (true), or [stop] says so or the audio ends (false). */
-    fun awaitWakePhrase(sensitivity: WakeSensitivity, stop: () -> Boolean): Boolean {
+    /** How much of [recent] to replay so that it covers the whole wake phrase just heard. */
+    private var rewindFrames = 0
+
+    /** Listens until one of [phrases] is heard and returns it, or null when [stop] says so or the audio ends. */
+    fun awaitWakePhrase(phrases: List<String>, sensitivity: WakeSensitivity, stop: () -> Boolean): String? {
         val spotter = spotterFor(sensitivity)
-        val stream = spotter.createStream()
+        val stream = spotter.createStream(pieces.keywords(phrases))
         recent.clear()
         try {
             while (!stop()) {
-                if (!readFrame()) return false
+                if (!readFrame()) return null
                 recent.add(frame)
                 stream.acceptWaveform(frame, SAMPLE_RATE)
                 while (spotter.isReady(stream)) {
                     spotter.decode(stream)
-                    if (spotter.getResult(stream).keyword.isNotEmpty()) return true
+                    val result = spotter.getResult(stream)
+                    if (result.keyword.isEmpty()) continue
+                    val spokenFor = result.timestamps.run { if (isEmpty()) 0f else last() - first() }
+                    rewindFrames = ((spokenFor + REWIND_SECONDS) * SAMPLE_RATE / FRAME).toInt().coerceAtMost(MAX_REWIND_FRAMES)
+                    return phrases.getOrNull(result.keyword.toIntOrNull() ?: 0) ?: WakePhrases.DEFAULT
                 }
             }
-            return false
+            return null
         } finally {
             stream.release()
         }
@@ -112,14 +119,18 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
 
     /**
      * Records one spoken command and returns its text, or null when nobody spoke within [timeoutMs].
-     * With [afterWakePhrase], the audio from just before is included, so that
-     * "Hey OpenVoice, what time is it" works in one breath.
+     * After a [wakePhrase], the audio of that phrase is included and then taken out of the text, so
+     * that "Hey OpenVoice, what time is it" works in one breath.
+     * [onWriting] tells when it is writing down speech, and when it goes back to listening.
      */
-    fun listen(afterWakePhrase: Boolean, timeoutMs: Int = 7_000, onHeard: () -> Unit = {}, stop: () -> Boolean): String? {
+    fun listen(wakePhrase: String?, timeoutMs: Int = 7_000, onWriting: (Boolean) -> Unit = {}, stop: () -> Boolean): String? {
         vad.reset()
         vad.clear()
-        if (afterWakePhrase) {
-            val before = recent.snapshot()
+        var phrase = wakePhrase
+        var wokenAt = 0
+        if (phrase != null) {
+            val before = recent.snapshot(rewindFrames * FRAME)
+            wokenAt = before.size
             for (start in 0..before.size - FRAME step FRAME) vad.acceptWaveform(before.copyOfRange(start, start + FRAME))
         }
         var quietFrames = 0
@@ -127,27 +138,38 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
         while (!stop()) {
             if (!readFrame()) {
                 vad.flush()
-                return takeSegments(afterWakePhrase).ifEmpty { null }
+                return takeSegments(phrase, wokenAt).ifEmpty { null }
             }
             vad.acceptWaveform(frame)
             quietFrames = if (vad.isSpeechDetected()) 0 else quietFrames + 1
             if (!vad.empty()) {
-                onHeard()
-                val text = takeSegments(afterWakePhrase)
+                onWriting(true)
+                val text = takeSegments(phrase, wokenAt)
                 if (text.isNotEmpty()) return text
+                phrase = null
+                onWriting(false)
             }
             if (quietFrames > quietLimit) return null
         }
         return null
     }
 
-    private fun takeSegments(afterWakePhrase: Boolean): String {
-        val text = StringBuilder()
+    /** Writes down all finished speech. The first piece starts with [wakePhrase], heard in full by sample [wokenAt]. */
+    private fun takeSegments(wakePhrase: String?, wokenAt: Int): String {
+        val texts = mutableListOf<String>()
+        var phrase = wakePhrase
         while (!vad.empty()) {
-            text.append(transcribe(vad.front().samples)).append(' ')
+            val speech = vad.front()
             vad.pop()
+            // Speech that ended before the wake model reacted is the phrase alone, however it would be spelled.
+            val onlyPhrase = phrase != null && speech.start + speech.samples.size < wokenAt - PHRASE_ONLY_MARGIN
+            if (!onlyPhrase) {
+                val heard = transcribe(speech.samples)
+                texts += phrase?.let { WakePhrases.strip(heard, it) } ?: heard
+            }
+            phrase = null
         }
-        return if (afterWakePhrase) CommandParser.stripWakePhrase(text.toString()) else text.trim().toString()
+        return texts.filter { it.isNotEmpty() }.joinToString(" ")
     }
 
     fun transcribe(samples: FloatArray): String {
@@ -181,8 +203,15 @@ class Ears(private val assets: AssetManager, private val input: AudioInput, priv
         const val FRAME = 512
         private const val MAX_COMMAND_SECONDS = 20f
 
-        /** How far back to look after the wake phrase, so the first word of the command is not cut off. */
-        private const val REWIND_MS = 1_000
+        /**
+         * The wake model reacts 0.3 to 0.55 seconds after the last sound of a phrase and times each
+         * sound a little late. Going back this much further than the phrase is long covers both.
+         */
+        private const val REWIND_SECONDS = 0.85f
+
+        /** Four seconds, enough for the longest phrase allowed. */
+        private const val MAX_REWIND_FRAMES = 4 * SAMPLE_RATE / FRAME
+        private const val PHRASE_ONLY_MARGIN = SAMPLE_RATE / 10
     }
 }
 
@@ -199,8 +228,9 @@ class RecentAudio(private val capacity: Int) {
         written = 0
     }
 
-    fun snapshot(): FloatArray {
-        val size = minOf(written, capacity.toLong()).toInt()
+    /** The newest [most] samples, or fewer when there are not that many. */
+    fun snapshot(most: Int = capacity): FloatArray {
+        val size = minOf(written, capacity.toLong(), most.toLong()).toInt()
         return FloatArray(size) { data[((written - size + it) % capacity).toInt()] }
     }
 }

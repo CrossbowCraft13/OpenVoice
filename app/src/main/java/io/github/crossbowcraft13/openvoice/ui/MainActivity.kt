@@ -16,7 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
 
-enum class Page { HOME, SETTINGS, MEMORIES }
+enum class Page { HOME, SETTINGS, MEMORIES, CLOUD, RECIPES }
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as OpenVoiceApp
@@ -36,12 +36,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(preferences.setupDone, preferences.wakeWord, access.microphone) {
                     if (preferences.setupDone && preferences.wakeWord && access.microphone) AssistantService.start(this@MainActivity)
                 }
-                BackHandler(enabled = page != Page.HOME) { page = if (page == Page.MEMORIES) Page.SETTINGS else Page.HOME }
+                BackHandler(enabled = page != Page.HOME) { page = if (page == Page.SETTINGS) Page.HOME else Page.SETTINGS }
 
                 when {
                     !preferences.setupDone -> SetupScreen(access) { app.settings.update { it.copy(setupDone = true) } }
-                    page == Page.SETTINGS -> SettingsScreen(app, access, onBack = { page = Page.HOME }, onMemories = { page = Page.MEMORIES })
+                    page == Page.SETTINGS -> SettingsScreen(app, access, onBack = { page = Page.HOME }, onOpen = { page = it })
                     page == Page.MEMORIES -> MemoriesScreen(app.memory, onBack = { page = Page.SETTINGS })
+                    page == Page.CLOUD -> CloudScreen(app, onBack = { page = Page.SETTINGS })
+                    page == Page.RECIPES -> RecipesScreen(app.recipes, onBack = { page = Page.SETTINGS })
                     else -> HomeScreen(app, access, onSettings = { page = Page.SETTINGS })
                 }
             }

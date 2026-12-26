@@ -2,9 +2,13 @@ package io.github.crossbowcraft13.openvoice.assistant
 
 import android.util.Log
 import io.github.crossbowcraft13.openvoice.Settings
+import io.github.crossbowcraft13.openvoice.actions.AppNotFoundException
 import io.github.crossbowcraft13.openvoice.actions.Contact
 import io.github.crossbowcraft13.openvoice.actions.Phone
 import io.github.crossbowcraft13.openvoice.actions.PhoneException
+import io.github.crossbowcraft13.openvoice.agent.Agent
+import io.github.crossbowcraft13.openvoice.agent.Hands
+import io.github.crossbowcraft13.openvoice.cloud.CloudException
 import io.github.crossbowcraft13.openvoice.command.Calculator
 import io.github.crossbowcraft13.openvoice.command.ClockTime
 import io.github.crossbowcraft13.openvoice.command.Command
@@ -21,23 +25,31 @@ import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
 import io.github.crossbowcraft13.openvoice.skill.Skill
 import io.github.crossbowcraft13.openvoice.speech.Speaker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 enum class Phase { OFF, WAITING, LISTENING, THINKING, SPEAKING }
+
+/** What the agent is doing right now, and the question it is waiting on, if any. */
+data class Work(val step: String, val question: String? = null)
 
 data class Line(val id: Long, val fromUser: Boolean, val text: String)
 
@@ -49,6 +61,7 @@ class Assistant(
     private val speaker: Speaker,
     private val llama: LlamaEngine,
     private val models: LanguageModels,
+    private val agent: Agent,
     private val skills: List<Skill>,
     private val scope: CoroutineScope,
 ) {
@@ -59,6 +72,25 @@ class Assistant(
     /** Set while OpenVoice waits for the answer to its own question. */
     private val openQuestion = MutableStateFlow<Question?>(null)
     val question: StateFlow<Question?> = openQuestion
+
+    private val currentWork = MutableStateFlow<Work?>(null)
+
+    /** Set while the agent is busy. */
+    val work: StateFlow<Work?> = currentWork
+    private var approval: CompletableDeferred<Boolean>? = null
+
+    /** The question has been read out, so the microphone may open for the answer. */
+    @Volatile
+    var hearsApproval = false
+        private set
+
+    @Volatile
+    private var task: Job? = null
+
+    /** The agent ended with a question, so the next thing the user says belongs to it. */
+    @Volatile
+    var agentAsked = false
+        private set
 
     sealed interface Question {
         /** What is still to be done once the question is settled. */
@@ -79,20 +111,45 @@ class Assistant(
     fun clearConversation() {
         conversation.value = emptyList()
         openQuestion.value = null
+        agentAsked = false
+        agent.forget()
     }
 
     fun dropQuestion() {
         openQuestion.value = null
+        agentAsked = false
+    }
+
+    /** The user's answer to the question in [work]. */
+    fun answerApproval(yes: Boolean) {
+        approval?.complete(yes)
+    }
+
+    /** Understands a spoken answer to the question in [work]. Anything unclear leaves it open. */
+    fun answerApproval(spoken: String) {
+        when (CommandParser.parse(spoken).singleOrNull()) {
+            Command.Yes -> answerApproval(true)
+            Command.No -> answerApproval(false)
+            else -> Unit
+        }
+    }
+
+    /** Ends whatever is being done at the moment. */
+    fun stopWork() {
+        task?.cancel()
+        speaker.stop()
     }
 
     suspend fun handle(text: String) = busy.withLock {
         val before = phase.value
         addLine(true, text)
         phase.value = Phase.THINKING
+        task = currentCoroutineContext().job
         try {
             withContext(Dispatchers.Default) { respond(text) }
             speaker.awaitSilence()
         } finally {
+            task = null
             // The voice loop sets the next phase itself.
             if (before == Phase.OFF || before == Phase.WAITING) phase.value = before
         }
@@ -101,7 +158,13 @@ class Assistant(
     private suspend fun respond(text: String) {
         val asked = openQuestion.value
         openQuestion.value = null
+        val answersAgent = agentAsked
+        agentAsked = false
         val commands = CommandParser.parse(text)
+        if (asked == null && agent.ready && belongsToAgent(commands, answersAgent, agent.controlsScreen)) {
+            askAgent(text)
+            return
+        }
         val answer = commands.singleOrNull()
         val replies = mutableListOf<String>()
         val todo: List<Command> = when {
@@ -133,7 +196,16 @@ class Assistant(
                 replies.clear()
                 answer(command.text)
             } else {
-                attempt { execute(command, todo.drop(i + 1)) }?.let { replies += it }
+                try {
+                    attempt { execute(command, todo.drop(i + 1)) }?.let { replies += it }
+                } catch (e: AppNotFoundException) {
+                    // "Go to the cheapest flight to Paris" sounds like an app name to the parser.
+                    if (agent.controlsScreen) {
+                        askAgent(text)
+                        return
+                    }
+                    replies += e.message!!
+                }
             }
             if (openQuestion.value != null) break
         }
@@ -143,6 +215,8 @@ class Assistant(
     private suspend fun attempt(action: suspend () -> String?): String? = try {
         action()
     } catch (e: CancellationException) {
+        throw e
+    } catch (e: AppNotFoundException) {
         throw e
     } catch (e: PhoneException) {
         e.message
@@ -299,6 +373,60 @@ class Assistant(
         return text.trim().toString()
     }
 
+    private suspend fun askAgent(text: String) {
+        val line = addLine(false, "")
+        val hands = object : Hands {
+            override fun step(text: String) {
+                currentWork.value = Work(text)
+                updateLine(line, "$text\u2026")
+            }
+
+            override suspend fun approve(question: String): Boolean {
+                val answer = CompletableDeferred<Boolean>().also { approval = it }
+                val before = currentWork.value
+                currentWork.value = Work(before?.step.orEmpty(), question)
+                updateLine(line, question)
+                speak(question)
+                return try {
+                    withTimeoutOrNull(APPROVAL_MS) {
+                        // A tap on the button may come before the question has been read out.
+                        val spoken = launch {
+                            speaker.awaitSilence()
+                            hearsApproval = true
+                        }
+                        answer.await().also { spoken.cancel() }
+                    } ?: false
+                } finally {
+                    hearsApproval = false
+                    approval = null
+                    speaker.stop()
+                    currentWork.value = before
+                    phase.value = Phase.THINKING
+                }
+            }
+
+            override suspend fun command(command: Command): String = execute(command, emptyList()).orEmpty().ifEmpty { "Done." }
+        }
+        currentWork.value = Work("Thinking")
+        val reply = try {
+            agent.run(text, phone.isLocked(), hands)
+        } catch (e: CancellationException) {
+            updateLine(line, "Stopped.")
+            throw e
+        } catch (e: CloudException) {
+            "${e.message}."
+        } catch (e: Exception) {
+            Log.e("OpenVoice", "The agent failed", e)
+            "Sorry, something went wrong with that."
+        } finally {
+            currentWork.value = null
+        }
+        updateLine(line, reply)
+        lastReply = reply
+        agentAsked = reply.trimEnd().endsWith('?')
+        speak(ReplyText.plain(reply))
+    }
+
     /** Questions: first the user's own notes, then skills, then the language model. */
     private suspend fun answer(text: String) {
         val locked = phone.isLocked()
@@ -312,6 +440,10 @@ class Assistant(
                 say(it)
                 return
             }
+        }
+        if (agent.ready) {
+            askAgent(text)
+            return
         }
         val model = models.active
         if (model == null) {
@@ -391,6 +523,23 @@ class Assistant(
         private const val HELP = "You can say things like: Open YouTube. Set a timer for ten minutes. Text Mom I'm on my way. " +
             "Turn on the flashlight. Remember that my locker code is 1 2 3 4. What's on my screen? Scroll down."
 
+        private const val APPROVAL_MS = 90_000L
+
+        /**
+         * Built-in commands are instant, so they stay the first choice. The agent takes over when it asked
+         * something, and for tasks inside an app, such as "open YouTube and search for cats".
+         */
+        internal fun belongsToAgent(commands: List<Command>, answersAgent: Boolean, controlsScreen: Boolean): Boolean {
+            val only = commands.singleOrNull()
+            if (answersAgent && (only is Command.Ask || only == Command.Yes || only == Command.No)) return true
+            if (!controlsScreen) return false
+            if (only == Command.ReadScreen) return true
+            return commands.firstOrNull() is Command.OpenApp && commands.drop(1).any {
+                it is Command.WebSearch || it is Command.PlayMusic || it is Command.TypeText || it is Command.Tap ||
+                    it is Command.SendMessage || it is Command.Navigate || it is Command.OpenApp || it is Command.Ask
+            }
+        }
+
         /** Without am or pm, the user means whichever comes next. */
         fun nextOccurrence(time: ClockTime, now: LocalTime): ClockTime {
             if (time.explicit) return time
@@ -436,6 +585,11 @@ class ReplyText {
         val text = shown
         val from = spoken.coerceAtMost(end)
         spoken = end
-        return text.substring(from, end).replace(Regex("[*_#`]"), "").trim()
+        return plain(text.substring(from, end))
+    }
+
+    companion object {
+        /** Leaves out the marks that Markdown uses, because they would be read aloud. */
+        fun plain(text: String) = text.replace(Regex("[*_#`]"), "").trim()
     }
 }

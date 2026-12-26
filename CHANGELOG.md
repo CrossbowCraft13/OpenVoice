@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.0] — Unreleased
+
+### Added
+- OpenVoice keeps itself up to date from its GitHub releases. On Android 12 and newer, updates install by themselves while the phone is not in use, after you allow it once. Older versions ask you to confirm. You can turn this off in Settings.
+- Cloud models from OpenRouter (with browser sign-in), Claude, OpenAI, Gemini, Grok, Groq and any OpenAI-compatible server.
+- An agent that sees the screen and uses other apps to finish a task, with three settings: off, ask first and full control. A floating bar shows each step and can stop it.
+- The agent looks things up in your notes and writes down how it did something, so it is quicker next time.
+- Your own wake words, up to five at once, next to or in place of "Hey OpenVoice". Add them in Settings and use "Try it out" to see if your phone hears them.
+
 ## [2.0.0] — 2026-12-25
 
 Rewritten from scratch.

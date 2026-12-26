@@ -2,19 +2,31 @@ package io.github.crossbowcraft13.openvoice.screen
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.RequiresApi
+import androidx.core.graphics.scale
+import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.command.Fuzzy
 import io.github.crossbowcraft13.openvoice.command.ScrollDirection
 import io.github.crossbowcraft13.openvoice.command.SystemAction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
 /**
@@ -23,12 +35,23 @@ import kotlin.coroutines.resume
  */
 class ScreenControlService : AccessibilityService() {
 
+    private val scope = MainScope()
+    private var bar: ControlBar? = null
+
     override fun onServiceConnected() {
         instance = this
+        val app = application as OpenVoiceApp
+        val bar = ControlBar(this, onAnswer = app.assistant::answerApproval, onStop = app.assistant::stopWork).also { this.bar = it }
+        scope.launch {
+            // OpenVoice shows the same things on its own screen.
+            combine(app.assistant.work, app.isVisible) { work, visible -> work.takeUnless { visible } }.collect(bar::show)
+        }
     }
 
     override fun onDestroy() {
         instance = null
+        scope.cancel()
+        bar?.show(null)
         super.onDestroy()
     }
 
@@ -104,6 +127,129 @@ class ScreenControlService : AccessibilityService() {
         .distinct()
         .take(80)
         .toList()
+
+    // ------------------------------------------------------------------------------------------
+    // For the agent, which reads the whole screen and picks from it.
+    // ------------------------------------------------------------------------------------------
+
+    /** What the app in front shows once it has stopped changing. */
+    suspend fun settledContent(): ScreenContent<AccessibilityNodeInfo> = withContext(Dispatchers.Default) {
+        delay(400)
+        var last = content()
+        for (round in 1..8) {
+            delay(300)
+            val now = content()
+            if (now.items.isNotEmpty() && now.text == last.text) return@withContext now
+            last = now
+        }
+        last
+    }
+
+    private fun content(): ScreenContent<AccessibilityNodeInfo> {
+        // Our own bar floats above the app and is not part of it.
+        val root = windows.firstOrNull { it.isActive && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }?.root
+            ?: rootInActiveWindow
+        var left = 3_000
+        fun copy(node: AccessibilityNodeInfo, depth: Int): UiNode<AccessibilityNodeInfo>? {
+            if (left-- <= 0 || depth > 60 || !node.isVisibleToUser) return null
+            return UiNode(
+                source = node,
+                kind = node.className?.toString()?.substringAfterLast('.').orEmpty().let { name ->
+                    listOf("Checkbox", "Switch", "Button", "Image", "Radio", "Tab").firstOrNull { name.contains(it, ignoreCase = true) }
+                }?.lowercase().orEmpty(),
+                label = if (node.isPassword) "" else labelOf(node),
+                clickable = node.isClickable || node.isLongClickable,
+                editable = node.isEditable,
+                scrollable = node.isScrollable,
+                password = node.isPassword,
+                enabled = node.isEnabled,
+                checked = @Suppress("DEPRECATION") if (node.isCheckable) node.isChecked else null,
+                selected = node.isSelected,
+                focused = node.isFocused,
+                children = (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { copy(it, depth + 1) } },
+            )
+        }
+        return ScreenContent(root?.packageName?.toString() ?: "unknown", root?.let { copy(it, 0) })
+    }
+
+    /** Taps [node] itself or the nearest thing around it that reacts to taps. False when it is gone. */
+    suspend fun tap(node: AccessibilityNodeInfo, long: Boolean): Boolean {
+        if (!node.refresh() || !node.isVisibleToUser) return false
+        val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+        var target: AccessibilityNodeInfo? = node
+        while (target != null && !(if (long) target.isLongClickable else target.isClickable)) target = target.parent
+        if (target?.performAction(action) == true) return true
+        val box = Rect().also(node::getBoundsInScreen)
+        return !box.isEmpty && tapAt(box.exactCenterX(), box.exactCenterY(), long)
+    }
+
+    suspend fun tapAt(x: Float, y: Float, long: Boolean): Boolean = withoutBar {
+        gesture(Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }, if (long) 900 else 60)
+    }
+
+    suspend fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float): Boolean = withoutBar {
+        gesture(Path().apply { moveTo(fromX.coerceAtLeast(0f), fromY.coerceAtLeast(0f)); lineTo(toX.coerceAtLeast(0f), toY.coerceAtLeast(0f)) }, 350)
+    }
+
+    /** Puts [text] into [node], or into the field being edited, in place of what is there. */
+    fun replaceText(node: AccessibilityNodeInfo?, text: String): Boolean {
+        val field = (node ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))?.takeIf { it.refresh() && it.isEditable } ?: return false
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        return field.performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT,
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) },
+        )
+    }
+
+    /** Presses the keyboard's enter, search or send key. */
+    fun pressEnter(): Boolean = Build.VERSION.SDK_INT >= 30 &&
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true
+
+    /** A picture of the screen, or null when the phone or the app in front doesn't allow one. */
+    suspend fun screenshot(): Screenshot? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        repeat(3) {
+            withoutBar { capture() }?.let { full ->
+                return withContext(Dispatchers.Default) {
+                    val shrink = (1_280f / maxOf(full.width, full.height)).coerceAtMost(1f)
+                    val (w, h) = (full.width * shrink).toInt() to (full.height * shrink).toInt()
+                    val bytes = ByteArrayOutputStream()
+                    full.scale(w, h).compress(Bitmap.CompressFormat.JPEG, 75, bytes)
+                    Screenshot(bytes.toByteArray(), w, h, 1 / shrink)
+                }
+            }
+            // Android allows about one picture a second.
+            delay(1_100)
+        }
+        return null
+    }
+
+    @RequiresApi(30)
+    private suspend fun capture(): Bitmap? = suspendCancellableCoroutine { waiting ->
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val picture = result.hardwareBuffer.use { buffer ->
+                    Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                }
+                if (waiting.isActive) waiting.resume(picture)
+            }
+
+            override fun onFailure(errorCode: Int) { if (waiting.isActive) waiting.resume(null) }
+        })
+    }
+
+    /** Hides our bar for a moment, so that it is not in the picture and does not catch the agent's own taps. */
+    private suspend fun <T> withoutBar(action: suspend () -> T): T {
+        val bar = bar ?: return action()
+        withContext(Dispatchers.Main) { bar.hidden = true }
+        try {
+            delay(80)
+            return action()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) { bar.hidden = false }
+        }
+    }
 
     private fun labelOf(node: AccessibilityNodeInfo): String =
         node.text?.toString()?.ifBlank { null } ?: node.contentDescription?.toString().orEmpty()

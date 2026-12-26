@@ -69,7 +69,9 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
     val lines by app.assistant.lines.collectAsStateWithLifecycle()
     val phase by app.assistant.phase.collectAsStateWithLifecycle()
     val question by app.assistant.question.collectAsStateWithLifecycle()
+    val work by app.assistant.work.collectAsStateWithLifecycle()
     val problem by AssistantService.problem.collectAsStateWithLifecycle()
+    val preferences by app.settings.flow.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Surface(Modifier.fillMaxSize()) {
@@ -82,6 +84,7 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
                 if (lines.isNotEmpty()) TextButton({ app.assistant.clearConversation() }) { Text("Clear") }
                 IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
             }
+            UpdateBanner(app.updater)
             if (lines.isEmpty()) Examples(Modifier.weight(1f)) { app.assistant.submit(it) }
             else Conversation(lines, Modifier.weight(1f))
 
@@ -93,6 +96,13 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
                     }
                 }
             }
+            work?.question?.let {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton({ app.assistant.answerApproval(false) }, Modifier.weight(1f)) { Text("No") }
+                    Button({ app.assistant.answerApproval(true) }, Modifier.weight(1f)) { Text("Yes") }
+                }
+            }
+            if (work != null) TextButton({ app.assistant.stopWork() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Stop") }
             MicrophoneButton(phase, Modifier.align(Alignment.CenterHorizontally)) {
                 if (access.microphone) AssistantService.listen(context) else access.requestMicrophone()
             }
@@ -101,7 +111,7 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
                     !access.microphone -> "Tap to allow the microphone"
                     problem != null -> problem!!
                     phase == Phase.OFF -> "Tap to speak"
-                    phase == Phase.WAITING -> "Say \u201cHey OpenVoice\u201d or tap to speak"
+                    phase == Phase.WAITING -> "Say \u201c${preferences.wakePhrases.first()}\u201d or tap to speak"
                     phase == Phase.LISTENING -> "Listening\u2026"
                     phase == Phase.THINKING -> "Working on it\u2026"
                     else -> "Tap to interrupt"

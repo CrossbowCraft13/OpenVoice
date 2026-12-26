@@ -46,6 +46,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.crossbowcraft13.openvoice.AgentControl
 import io.github.crossbowcraft13.openvoice.BuildConfig
 import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.R
@@ -57,17 +58,20 @@ import io.github.crossbowcraft13.openvoice.memory.MemoryStore
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onMemories: () -> Unit) {
+fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen: (Page) -> Unit) {
     val preferences by app.settings.flow.collectAsStateWithLifecycle()
     val memories by app.memory.memories.collectAsStateWithLifecycle()
 
     Page("Settings", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Heading("Listening")
-            Toggle("\u201cHey OpenVoice\u201d", "Listens for these words in the background. Uses some battery.", preferences.wakeWord) { on ->
+            Toggle("Wake words", "Listens in the background until you say one. Uses some battery.", preferences.wakeWord) { on ->
                 app.settings.update { it.copy(wakeWord = on) }
             }
             if (preferences.wakeWord) {
+                WakeWords(preferences.wakePhrases, canTry = access.microphone) { change ->
+                    app.settings.update { it.copy(wakePhrases = change(it.wakePhrases)) }
+                }
                 Text("How easily it wakes", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     WakeSensitivity.entries.forEachIndexed { i, choice ->
@@ -97,19 +101,30 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onMemo
             }
 
             Heading("Questions")
+            CloudSummary(preferences) { onOpen(Page.CLOUD) }
+            Text("On this phone", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
             Models(app.models, preferences.modelFile) { app.settings.update { it.copy(modelFile = null) } }
+
+            Heading("Phone control")
+            AgentSettings(app, preferences, access) { onOpen(Page.RECIPES) }
 
             Heading("Access")
             AccessRow("Microphone", "To hear you.", access.microphone, "Allow", access.requestMicrophone)
             AccessRow("Calls and messages", "Contacts, calls and texts.", access.callsAndMessages, "Allow", access.requestCallsAndMessages)
             ScreenControlRow(access)
 
+            Heading("Updates")
+            UpdateSettings(app, preferences.autoUpdate)
+
             Heading("Privacy")
             Text(
-                "Speech, commands and memories are handled on this phone. OpenVoice only goes online to download a language model you choose.",
+                if (preferences.cloudModel == null) "Speech, commands and memories are handled on this phone. OpenVoice only goes online to look for updates and to download a language model you choose."
+                else "Your voice is turned into text on this phone. Questions and tasks go to ${preferences.cloudProvider?.title} as text, with any notes it looks up for them" +
+                    (if (preferences.agentControl == AgentControl.OFF) "." else " and what is on your screen while it works.") +
+                    " Simple commands such as timers stay on this phone. OpenVoice also goes online to look for updates.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onMemories, Modifier.padding(vertical = 12.dp)) {
+            OutlinedButton({ onOpen(Page.MEMORIES) }, Modifier.padding(vertical = 12.dp)) {
                 Text(if (memories.isEmpty()) "What OpenVoice remembers" else "What OpenVoice remembers (${memories.size})")
             }
             Text(
@@ -132,7 +147,7 @@ private fun Models(models: LanguageModels, selected: String?, onTurnOff: () -> U
         }
     }
     Text(
-        "To answer general questions, OpenVoice needs a language model. It is downloaded once and then works offline. " +
+        "Used when no cloud model is connected. It is downloaded once and then works offline. " +
             "Small models are quick but make mistakes, so check anything important.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -209,7 +224,7 @@ fun MemoriesScreen(memory: MemoryStore, onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) = Scaffold(
+internal fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) = Scaffold(
     topBar = {
         TopAppBar(
             title = { Text(title) },
@@ -219,12 +234,12 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 ) { padding -> Column(Modifier.padding(padding)) { content() } }
 
 @Composable
-private fun Heading(text: String) = Text(
+internal fun Heading(text: String) = Text(
     text, Modifier.padding(top = 28.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
 )
 
 @Composable
-private fun Toggle(title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+internal fun Toggle(title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
 ) {

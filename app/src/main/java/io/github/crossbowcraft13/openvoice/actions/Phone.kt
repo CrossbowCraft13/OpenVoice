@@ -30,7 +30,9 @@ import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
 data class Contact(val name: String, val number: String)
 
 /** Something the phone would not do, worded so that it can be spoken to the user. */
-class PhoneException(message: String) : Exception(message)
+open class PhoneException(message: String) : Exception(message)
+
+class AppNotFoundException(message: String) : PhoneException(message)
 
 /** Does things with the phone through ordinary Android calls. */
 class Phone(private val context: Context, private val isAppVisible: () -> Boolean) {
@@ -83,11 +85,16 @@ class Phone(private val context: Context, private val isAppVisible: () -> Boolea
             "contacts" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)
             "phone", "dialer" -> Intent(Intent.ACTION_DIAL)
             "clock" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
-            else -> throw PhoneException("I couldn't find an app called $name.")
+            else -> throw AppNotFoundException("I couldn't find an app called $name.")
         }
         open(generic, "I couldn't find an app called $name.")
         return name
     }
+
+    /** Names of the installed apps that can be opened. */
+    fun appNames(): List<String> = context.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .map { it.loadLabel(context.packageManager).toString() }.distinct().sortedBy { it.lowercase() }
 
     fun setTimer(seconds: Int) = open(
         Intent(AlarmClock.ACTION_SET_TIMER)

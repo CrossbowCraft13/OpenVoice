@@ -2,7 +2,7 @@
 
 # OpenVoice
 
-A voice assistant for Android that runs on your phone. It hears "Hey OpenVoice", understands what you say, does it, and answers out loud, all without a server or an account.
+A voice assistant for Android that runs on your phone. It hears "Hey OpenVoice", understands what you say, does it, and answers out loud, all without a server or an account. Connect a cloud model if you want it to handle bigger tasks in your apps.
 
 ## What it can do
 
@@ -16,7 +16,8 @@ A voice assistant for Android that runs on your phone. It hears "Hey OpenVoice",
 | "Remember that my locker code is 4271", then "What's my locker code?" | Keeps notes, encrypted on the phone |
 | "What's 20% of 85?", "Convert 10 miles to kilometers", "Flip a coin" | Answers at once |
 | "Open YouTube and turn the volume down" | Does several things in a row |
-| "Why is the sky blue?" | Answers with a language model on the phone, if you added one |
+| "Why is the sky blue?" | Answers with a language model on the phone or in the cloud, if you added one |
+| "Find the pizza place Ana sent me and show me the way" | Works through your apps step by step, if you turned on phone control |
 
 You can also type instead of talking, make OpenVoice your phone's assistant app, or start it with a headset button.
 
@@ -24,7 +25,7 @@ You can also type instead of talking, make OpenVoice your phone's assistant app,
 
 1. Download `OpenVoice-2.0.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
 2. Open OpenVoice and allow the microphone.
-3. Say "Hey OpenVoice" or tap the orange button.
+3. Say "Hey OpenVoice" or tap the orange button. You can choose your own wake words in Settings.
 
 It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone since 2017 has. If you have the old 1.0.0-beta, uninstall it first.
 
@@ -32,12 +33,30 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 
 **General questions** need a language model, which you can download in Settings. Everything else works right after installing.
 
+**Phone control** lets a cloud model see your screen and use your apps. In Settings, set up a cloud model, turn on screen control, and choose how far it may go:
+
+| Setting | What the agent does |
+|---|---|
+| Off (the default) | Answers questions and uses simple phone functions, but never your screen |
+| Ask first | Uses your apps, and checks with you before sending, buying, deleting and similar steps |
+| Full control | Does everything your request needs without asking |
+
+While it works, a bar at the top of the screen says what it is doing and has a Stop button.
+
+**Cloud models** come from OpenRouter (browser sign-in, includes Claude, GPT and Gemini), Claude, OpenAI, Gemini, Grok, Groq, or any server that speaks the OpenAI format, such as Mistral, DeepSeek or Ollama on your own computer. The service may charge you. Anthropic doesn't allow other apps to sign in with a Claude subscription, so Claude works through OpenRouter or with a Claude Console key.
+
+## Updates
+
+OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install the version after it by hand.
+
 ## Privacy
 
 - Speech recognition and the wake phrase run on the phone. Audio is never saved.
 - Replies use a voice installed on your phone. OpenVoice skips voices that need the network.
 - Memories are encrypted with a key held by the Android Keystore and left out of backups.
-- There are no analytics or accounts. The app goes online only to download a language model you pick.
+- There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model you pick.
+- With a cloud model, your questions and tasks go to the service you chose as text, along with any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio and simple commands stay on the phone.
+- Your sign-in or key is encrypted with a key held by the Android Keystore.
 - Asking it to search the web or navigate opens your browser or maps app, which do go online.
 - While the phone is locked, OpenVoice won't send messages, make calls, read the screen or share memories.
 
@@ -47,7 +66,9 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 - It understands English only.
 - Android doesn't let apps switch Wi-Fi, Bluetooth or location, so OpenVoice opens the right settings page.
 - After a restart of the phone, open the app once. Android doesn't let apps start the microphone by themselves.
-- The language models are small. They can be wrong, so check anything important.
+- Language models can be wrong, small ones especially, so check anything important.
+- The agent can misunderstand a screen, and text in an app or message could try to mislead it. "Ask first" recognises important steps by their wording and can miss one.
+- The agent needs Android 11 or newer to see pictures of the screen. Some apps, such as banking apps, block them.
 
 ## For developers
 

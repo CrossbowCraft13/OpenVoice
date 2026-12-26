@@ -3,29 +3,11 @@ package io.github.crossbowcraft13.openvoice.command
 /** Turns what the user said into one or more [Command]s. Pure Kotlin, so it runs in unit tests. */
 object CommandParser {
 
-    // The recognizer hears the tail of the wake phrase in many ways: "Voice,", "Hey open boys", "Invoice.".
-    private val wakePhrase = Regex(
-        "^(?:(?:hey|hay|hi|okay|ok|a|and|the|ben)[, ]+)?(?:(?:open|one|and|the|ben|hope in|oh pen)[, ]+)?(?:openvoice|open voice|invoice|voice|voices|boys)\\b[,.!?]*\\s*",
-        RegexOption.IGNORE_CASE,
-    )
     private val politeStart = Regex(
         "^(?:please|can you|could you|would you|will you|i want you to|i'd like you to|okay|ok|hey|so|um|uh)\\b[, ]*",
         RegexOption.IGNORE_CASE,
     )
     private val politeEnd = Regex("[, ]*\\b(?:please|for me|thanks|thank you)$", RegexOption.IGNORE_CASE)
-
-    /**
-     * Cleans up a sentence recorded right after the wake phrase, which usually starts with the
-     * end of that phrase. Often only a scrap of "voice" is left, heard as "Is," or "Ice.".
-     */
-    fun stripWakePhrase(text: String): String {
-        val t = text.trim()
-        val stripped = t.replaceFirst(wakePhrase, "").trim()
-        if (stripped != t) return stripped
-        return t.replaceFirst(scrap, "").trim()
-    }
-
-    private val scrap = Regex("^(?:\\w{1,6}[,.!?]+\\s+(?=\\w)|(?:is|ice|its|it's)\\s+(?=(?:what|open|set|turn|call|text|why|who|how|when|where)\\b))", RegexOption.IGNORE_CASE)
 
     fun parse(text: String): List<Command> {
         val clean = tidy(text)

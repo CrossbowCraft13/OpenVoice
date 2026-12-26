@@ -3,12 +3,16 @@ package io.github.crossbowcraft13.openvoice
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
 import io.github.crossbowcraft13.openvoice.assistant.Phase
+import io.github.crossbowcraft13.openvoice.cloud.Provider
+import io.github.crossbowcraft13.openvoice.command.ScrollDirection
 import io.github.crossbowcraft13.openvoice.llm.ChatMessage
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
 import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
@@ -16,19 +20,29 @@ import io.github.crossbowcraft13.openvoice.speech.AudioInput
 import io.github.crossbowcraft13.openvoice.speech.Ears
 import io.github.crossbowcraft13.openvoice.speech.Microphone
 import io.github.crossbowcraft13.openvoice.speech.SAMPLE_RATE
+import io.github.crossbowcraft13.openvoice.speech.WakePhrases
 import io.github.crossbowcraft13.openvoice.ui.MainActivity
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 
 /** Runs the real app on a device, with the real models. Recordings stand in for a person speaking. */
 @RunWith(AndroidJUnit4::class)
@@ -46,10 +60,12 @@ class OnDeviceTest {
         app.settings.update { Preferences(setupDone = true, wakeWord = false) }
         app.assistant.clearConversation()
         app.memory.clear()
+        Provider.entries.forEach(app.cloud::disconnect)
         activity = ActivityScenario.launch(MainActivity::class.java)
     }
 
     @After fun close() {
+        app.assistant.stopWork()
         app.settings.update { it.copy(wakeWord = false) }
         waitUntil("listening to stop") { app.assistant.phase.value == Phase.OFF }
         AssistantService.inputFactory = ::Microphone
@@ -75,8 +91,56 @@ class OnDeviceTest {
 
     @Test fun ordinaryTalkDoesNotWakeIt() {
         val ears = Ears(app.assets, Recording("set_volume.wav", thenSilence = false))
-        assertFalse(ears.awaitWakePhrase(WakeSensitivity.HIGH) { false })
+        assertNull(ears.awaitWakePhrase(listOf(WakePhrases.DEFAULT, "Hey Jarvis"), WakeSensitivity.HIGH) { false })
         ears.release()
+    }
+
+    @Test fun answersToACustomWakePhrase() {
+        AssistantService.inputFactory = { Recording("jarvis_and_time.wav") }
+        app.settings.update { it.copy(wakeWord = true, wakePhrases = listOf("Computer", "Hey Jarvis")) }
+        waitUntil("an answer") { replies().any { it.startsWith("It's ") } }
+        val asked = app.assistant.lines.value.first().text
+        assertFalse(asked, asked.contains("Jarvis", ignoreCase = true))
+    }
+
+    @Test fun onlyChosenPhrasesWakeIt() {
+        val ears = Ears(app.assets, Recording("wake_and_time.wav", thenSilence = false))
+        assertNull(ears.awaitWakePhrase(listOf("Hey Jarvis"), WakeSensitivity.NORMAL) { false })
+        ears.release()
+    }
+
+    @Test fun tryingOutReportsThePhraseWithoutRunningACommand() {
+        AssistantService.inputFactory = { Recording("jarvis_and_time.wav") }
+        AssistantService.tryingOut = true
+        try {
+            app.settings.update { it.copy(wakeWord = true, wakePhrases = listOf("Hey Jarvis")) }
+            waitUntil("the phrase") { AssistantService.heard.value?.phrase == "Hey Jarvis" }
+            SystemClock.sleep(3_000)
+            assertEquals(Phase.WAITING, app.assistant.phase.value)
+            assertTrue(app.assistant.lines.value.isEmpty())
+        } finally {
+            AssistantService.tryingOut = false
+        }
+    }
+
+    @Test fun addsAWakePhraseInSettings() {
+        AssistantService.inputFactory = { Recording("set_volume.wav") }
+        app.settings.update { it.copy(wakeWord = true) }
+        tap("Settings")
+        tap("Add your own")
+        waitUntil("the text box") { find { it.isEditable } != null }
+        find { it.isEditable }!!.performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT,
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Hey Jarvis") },
+        )
+        screenshot("add-wake-word")
+        tap("Add")
+        waitUntil("the new phrase") { app.settings.current.wakePhrases == listOf("Hey Jarvis", WakePhrases.DEFAULT) }
+        waitUntil("the try out dialog") { AssistantService.tryingOut }
+        screenshot("try-wake-word")
+        tap("Done")
+        waitUntil("the dialog to close") { !AssistantService.tryingOut }
+        screenshot("wake-words")
     }
 
     @Test fun remembersThings() {
@@ -111,6 +175,67 @@ class OnDeviceTest {
         waitUntil("the home screen") { automation.rootInActiveWindow?.packageName != "com.android.settings" }
     }
 
+    /** A stand-in for a cloud model. Its answers follow a script, everything else is the real app. */
+    @Test fun agentUsesOtherAppsAndAsksFirst() {
+        turnOnScreenControl()
+        val model = ScriptedModel(
+            { """{"name":"open_app","input":{"name":"Settings"}}""" },
+            { seen ->
+                val row = Regex("\\[(\\d+)] [^\\n]*Network").find(seen)?.groupValues?.get(1) ?: error("No network row in: $seen")
+                """{"name":"tap","input":{"item":$row,"about":"Opening network settings"}}"""
+            },
+            { """{"name":"screenshot","input":{}}""" },
+            { """{"name":"tap","input":{"x":100,"y":400,"about":"Deleting everything"}}""" },
+            { "You're on the network page." },
+        )
+        model.use {
+            val connected = runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }
+            assertEquals(listOf("scripted"), connected.getOrThrow().map { it.id })
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.ASK) }
+
+            val job = app.assistant.submit("Please find where I can change my network options")
+            waitUntil("the question") { model.failure?.let { throw AssertionError(it) }; app.assistant.work.value?.question != null }
+            assertTrue(app.assistant.work.value!!.question!!, app.assistant.work.value!!.question!!.contains("Deleting everything"))
+            assertEquals("com.android.settings", automation.rootInActiveWindow?.packageName)
+            screenshot("agent-asks")
+            // The buttons on the floating bar are what the user would press.
+            val no = android.graphics.Rect()
+            waitUntil("the No button", 20) {
+                ScreenControlService.instance!!.windows.mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByText("No") }
+                    .firstOrNull { it.text?.toString() == "No" && it.isClickable }?.getBoundsInScreen(no) != null
+            }
+            shell("input tap ${no.centerX()} ${no.centerY()}")
+            runBlocking { job.join() }
+
+            assertEquals(null, model.failure)
+            assertEquals("You're on the network page.", replies().last())
+            assertTrue("The network page was not read", model.seen[2].contains("Internet") || model.seen[2].contains("Airplane"))
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                assertTrue(model.seen[3], model.seen[3].startsWith("Screenshot, "))
+                val messages = JSONObject(model.requests[3]).getJSONArray("messages")
+                val url = messages.getJSONObject(messages.length() - 1).getJSONArray("content").getJSONObject(1).getJSONObject("image_url").getString("url")
+                val jpeg = java.util.Base64.getDecoder().decode(url.removePrefix("data:image/jpeg;base64,"))
+                val picture = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                assertEquals(1_280, maxOf(picture.width, picture.height))
+            }
+            assertTrue(model.seen[4], model.seen[4].contains("The user said no"))
+        }
+    }
+
+    @Test fun agentCanBeStopped() {
+        turnOnScreenControl()
+        ScriptedModel({ """{"name":"wait","input":{"seconds":30}}""" }).use { model ->
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.FULL) }
+            val job = app.assistant.submit("Please wait for something to happen")
+            waitUntil("the agent to wait") { app.assistant.work.value?.step == "Waiting" }
+            app.assistant.stopWork()
+            waitUntil("the agent to stop", 10) { job.isCompleted }
+            assertEquals("Stopped.", replies().last())
+            assertEquals(null, app.assistant.work.value)
+        }
+    }
+
     @Test fun languageModelAnswers() = runBlocking {
         // Push any small chat model here with adb to run this one.
         val model = File("/data/local/tmp/openvoice-test.gguf")
@@ -130,6 +255,42 @@ class OnDeviceTest {
         app.settings.update { it.copy(setupDone = false) }
         activity = ActivityScenario.launch(MainActivity::class.java)
         screenshot("setup")
+    }
+
+    @Test fun cloudSettingsLookRight() {
+        turnOnScreenControl()
+        val screen = ScreenControlService.instance!!
+        runBlocking { assertTrue(screen.tap("Settings")) }
+        app.settings.update { it.copy(agentControl = AgentControl.ASK) }
+        runBlocking { repeat(2) { screen.scroll(ScrollDirection.DOWN) } }
+        screenshot("phone-control")
+        waitUntil("the cloud section") {
+            (screen.readScreen().any { it == "Set up" }).also { if (!it) runBlocking { screen.scroll(ScrollDirection.UP) } }
+        }
+        SystemClock.sleep(1_000)
+        runBlocking { assertTrue(screen.tap("Set up")) }
+        waitUntil("the providers") { screen.readScreen().any { it.contains("OpenRouter") } }
+        runBlocking { assertTrue(screen.tap("Connect")) }
+        waitUntil("the sign-in button") { screen.readScreen().any { it == "Sign in with OpenRouter" } }
+        screenshot("cloud")
+    }
+
+    private fun find(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null || match(node)) return node
+            return (0 until node.childCount).firstNotNullOfOrNull { search(node.getChild(it)) }
+        }
+        return search(automation.rootInActiveWindow)
+    }
+
+    /** Taps the button labelled exactly [label]. Compose may put the label on a child of the button. */
+    private fun tap(label: String) {
+        fun button(): AccessibilityNodeInfo? {
+            var node = find { it.text?.toString() == label || it.contentDescription?.toString() == label }
+            while (node != null && !node.isClickable) node = node.parent
+            return node
+        }
+        waitUntil("\"$label\"") { button()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }
     }
 
     private fun replies() = app.assistant.lines.value.filter { !it.fromUser }.map { it.text }
@@ -180,6 +341,69 @@ class OnDeviceTest {
             }
             SystemClock.sleep(buffer.size * 1000L / SAMPLE_RATE)
             return true
+        }
+    }
+
+    /** Speaks just enough of the OpenAI format. Each step gets the newest tool result and gives a tool call or a final text. */
+    private class ScriptedModel(private vararg val steps: (String) -> String) : AutoCloseable {
+        private val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+        val requests = CopyOnWriteArrayList<String>()
+        val seen = CopyOnWriteArrayList<String>()
+
+        @Volatile
+        var failure: String? = null
+
+        private val worker = thread {
+            while (!server.isClosed) {
+                val visitor = try { server.accept() } catch (_: IOException) { break }
+                try {
+                    visitor.use(::serve)
+                } catch (e: Exception) {
+                    failure = e.toString()
+                }
+            }
+        }
+
+        private fun serve(visitor: Socket) {
+            val input = visitor.getInputStream().buffered()
+            fun line() = buildString { while (true) { val c = input.read(); if (c < 0 || c == 10) break; if (c != 13) append(c.toChar()) } }
+            val first = line()
+            var size = 0
+            while (true) {
+                val header = line().ifEmpty { break }
+                if (header.startsWith("Content-Length:", ignoreCase = true)) size = header.substringAfter(':').trim().toInt()
+            }
+            val body = ByteArray(size).also { java.io.DataInputStream(input).readFully(it) }.decodeToString()
+            val answer = if (first.startsWith("GET /v1/models")) """{"data":[{"id":"scripted"}]}""" else {
+                val messages = JSONObject(body).getJSONArray("messages")
+                val result = (messages.length() - 1 downTo 0).map(messages::getJSONObject).firstOrNull { it.getString("role") == "tool" }
+                requests += body
+                seen += result?.getString("content").orEmpty()
+                val step = steps[requests.size - 1](seen.last())
+                val message = JSONObject().put("role", "assistant")
+                if (step.startsWith("{")) JSONObject(step).let { call ->
+                    message.put("content", JSONObject.NULL).put(
+                        "tool_calls",
+                        JSONArray().put(
+                            JSONObject().put("id", "call-${requests.size}").put("type", "function").put(
+                                "function", JSONObject().put("name", call.getString("name")).put("arguments", call.getJSONObject("input").toString()),
+                            ),
+                        ),
+                    )
+                } else message.put("content", step)
+                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message))).toString()
+            }.toByteArray()
+            visitor.getOutputStream().run {
+                write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                write(answer)
+                flush()
+            }
+        }
+
+        override fun close() {
+            server.close()
+            worker.join(2_000)
         }
     }
 }

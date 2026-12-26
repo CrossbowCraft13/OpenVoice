@@ -26,3 +26,7 @@ This product includes software from the following open-source projects:
 - Zipformer keyword spotting model from the k2-fsa project - https://github.com/k2-fsa/sherpa-onnx
 - Jetpack Compose and Material 3 (Apache 2.0) - https://developer.android.com/jetpack/compose
 - Kotlin and Kotlin Coroutines (Apache 2.0) - https://kotlinlang.org
+
+The agent's design (a tool loop with saved notes and self-written recipes) is inspired by
+Hermes Agent by Nous Research (https://github.com/NousResearch/hermes-agent, MIT License).
+It contains no code from that project.
