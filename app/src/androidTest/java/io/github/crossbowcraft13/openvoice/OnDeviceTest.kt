@@ -90,6 +90,43 @@ class OnDeviceTest {
         screenshot("voice")
     }
 
+    /** One wake phrase is enough for the whole conversation. It ends when nobody says anything more. */
+    @Test fun keepsTheConversationGoing() {
+        val talk = Conversation("wake_and_time.wav", "set_volume.wav", "set_volume.wav", "set_volume.wav")
+        AssistantService.inputFactory = { talk }
+        app.settings.update { it.copy(wakeWord = true) }
+        waitUntil("four answers", 180) { replies().size == 4 }
+        assertTrue(replies()[0], replies()[0].startsWith("It's "))
+        assertEquals(List(3) { "Volume at 50 percent." }, replies().drop(1))
+        waitUntil("the conversation to end", 60) { app.assistant.phase.value == Phase.WAITING }
+        assertFalse(app.assistant.expectsMore)
+        assertEquals(4, replies().size)
+    }
+
+    @Test fun waitsForTheWakePhraseWhenToldTo() {
+        val talk = Conversation("wake_and_time.wav", "set_volume.wav")
+        AssistantService.inputFactory = { talk }
+        app.settings.update { it.copy(wakeWord = true, keepTalking = false) }
+        waitUntil("an answer") { replies().any { it.startsWith("It's ") } }
+        waitUntil("the wake phrase to be needed") { app.assistant.phase.value == Phase.WAITING }
+        SystemClock.sleep(5_000)
+        assertEquals(1, replies().size)
+    }
+
+    @Test fun listensAgainAfterAnotherAppUsedTheMicrophone() {
+        val recording = Recording("wake_and_time.wav")
+        var refusals = 2
+        AssistantService.inputFactory = {
+            object : AudioInput by recording {
+                override fun open() = check(refusals-- <= 0) { "Another app is using the microphone" }
+            }
+        }
+        app.settings.update { it.copy(wakeWord = true) }
+        waitUntil("the problem to show") { AssistantService.problem.value != null }
+        waitUntil("an answer") { replies().any { it.startsWith("It's ") } }
+        assertNull(AssistantService.problem.value)
+    }
+
     @Test fun listensWhenTheMicrophoneIsTapped() {
         AssistantService.inputFactory = { Recording("set_volume.wav") }
         AssistantService.listen(app)
@@ -564,6 +601,29 @@ class OnDeviceTest {
                 buffer[i] = if (at in 0 until samples.limit()) samples.get(at) / 32768f else 0f
                 at++
             }
+            SystemClock.sleep(buffer.size * 1000L / SAMPLE_RATE)
+            return true
+        }
+    }
+
+    /** Plays the next recording each time the microphone opens again, then only silence. */
+    private inner class Conversation(vararg names: String) : AudioInput {
+        private val recordings = names.map { Recording(it) }
+        private var at = 0
+        private var open = false
+
+        override fun open() {
+            open = true
+        }
+
+        override fun close() {
+            if (open) at++
+            open = false
+        }
+
+        override fun read(buffer: FloatArray): Boolean {
+            recordings.getOrNull(at)?.let { return it.read(buffer) }
+            buffer.fill(0f)
             SystemClock.sleep(buffer.size * 1000L / SAMPLE_RATE)
             return true
         }

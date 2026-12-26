@@ -89,6 +89,13 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
                 }
             }
 
+            Toggle(
+                "Keep the conversation going",
+                "After it replies, OpenVoice asks what else you need and listens again without a wake word. Say \u201cthat's all\u201d or stay quiet to finish. " +
+                    "People talking nearby can be taken for you.",
+                preferences.keepTalking,
+            ) { on -> app.settings.update { it.copy(keepTalking = on) } }
+
             Heading("Replies")
             Toggle(
                 "Speak replies",

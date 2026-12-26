@@ -21,11 +21,13 @@ A voice assistant for Android that runs on your phone. It hears "Hey OpenVoice",
 
 **Make it yours:** Settings, then Customize, has a JARVIS dashboard with a fluid assistant in place of the chat, six gradient themes, and transparent liquid glass.
 
+**Keep talking:** after a task, OpenVoice asks what else you need and listens again, so you say the wake word only once. Say "that's all" or stay quiet to finish. It stops listening during calls and while music or a video plays. You can turn this off under Listening in Settings.
+
 You can also type instead of talking, make OpenVoice your phone's assistant app, or start it with a headset button.
 
 ## Install
 
-1. Download `OpenVoice-2.2.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
+1. Download `OpenVoice-2.2.1.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
 2. Open OpenVoice and allow the microphone.
 3. Say "Hey OpenVoice" or tap the orange button. You can choose your own wake words in Settings.
 
@@ -53,7 +55,7 @@ It picks the quietest way that works: its own knowledge, then a web search by th
 
 ## Updates
 
-OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install 2.2.0 over it by hand.
+OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install 2.2.1 over it by hand.
 
 ## One endless chat
 
@@ -79,7 +81,7 @@ A cloud model gets far more of the chat than a model on the phone, and can also 
 
 ## Limits
 
-- Version 2.2.0 was tested on Android 11 and 15 emulators, not yet on a physical phone. Please [report](https://github.com/CrossbowCraft13/OpenVoice/issues) anything that goes wrong on yours.
+- Version 2.2.1 was tested on Android 11 and 15 emulators, not yet on a physical phone. Please [report](https://github.com/CrossbowCraft13/OpenVoice/issues) anything that goes wrong on yours.
 - It understands English only.
 - Android doesn't let apps switch Wi-Fi, Bluetooth or location, so OpenVoice opens the right settings page.
 - After a restart of the phone, open the app once. Android doesn't let apps start the microphone by themselves.

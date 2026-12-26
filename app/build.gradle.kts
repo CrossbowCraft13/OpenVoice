@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.crossbowcraft13.openvoice"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20200
-        versionName = "2.2.0"
+        versionCode = 20201
+        versionName = "2.2.1"
         // -PnextVersion=true builds a newer version, to try updating to it.
         if (project.hasProperty("nextVersion")) {
             versionCode = 990000

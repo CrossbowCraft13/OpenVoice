@@ -38,6 +38,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.job
@@ -93,10 +94,20 @@ class Assistant(
     @Volatile
     private var task: Job? = null
 
-    /** The agent ended with a question, so the next thing the user says belongs to it. */
+    /** The model ended with a question, so the next thing the user says belongs to it. */
     @Volatile
     var agentAsked = false
         private set
+
+    /** The conversation goes on, so the microphone opens again without a wake phrase. */
+    @Volatile
+    var expectsMore = false
+        private set
+
+    /** Something was done for the user in this turn, so OpenVoice asks what else there is to do. */
+    private var didTask = false
+    private var saidGoodbye = false
+    private var offers = 0
 
     sealed interface Question {
         /** What is still to be done once the question is settled. */
@@ -123,14 +134,15 @@ class Assistant(
 
     fun clearConversation() {
         chat.clear()
-        openQuestion.value = null
-        agentAsked = false
+        dropQuestion()
         agent.forget()
     }
 
+    /** The user said nothing more, so the conversation is over for now. */
     fun dropQuestion() {
         openQuestion.value = null
         agentAsked = false
+        expectsMore = false
     }
 
     /** The user's answer to the question in [work]. */
@@ -153,31 +165,64 @@ class Assistant(
         speaker.stop()
     }
 
-    suspend fun handle(text: String) = busy.withLock {
+    /** Does what [text] says. When it was [spoken], the conversation can go on afterwards, see [expectsMore]. */
+    suspend fun handle(text: String, spoken: Boolean = false) = busy.withLock {
         val before = phase.value
+        val continued = spoken && expectsMore
+        expectsMore = false
+        didTask = false
+        saidGoodbye = false
+        phone.startedSound = false
         tidying?.cancelAndJoin()
         val turn = addLine(true, text)
         chat.log.save()
         phase.value = Phase.THINKING
         task = currentCoroutineContext().job
         try {
-            withContext(Dispatchers.Default) { respond(text, turn) }
+            withContext(Dispatchers.Default) {
+                respond(text, turn, continued)
+                if (spoken && didTask && canGoOn() && openQuestion.value == null && !agentAsked) speak(FollowUp.offer(offers++))
+            }
             speaker.awaitSilence()
+            // A call or a video may have started while it was talking.
+            expectsMore = spoken && canGoOn()
         } finally {
             task = null
             chat.log.save()
-            tidying = scope.launch { tidyChat() }
+            tidying = scope.launch {
+                // Hearing the user well needs the processor too, so this waits until they have had time to go on.
+                if (expectsMore) delay(TIDY_DELAY_MS)
+                tidyChat()
+            }
             // The voice loop sets the next phase itself.
             if (before == Phase.OFF || before == Phase.WAITING) phase.value = before
         }
     }
 
-    private suspend fun respond(text: String, turn: Long) {
+    /** Whatever plays now would be taken for the user speaking. */
+    private fun canGoOn() = settings.current.keepTalking && !saidGoodbye && !phone.startedSound && !phone.isMakingSound()
+
+    private suspend fun respond(text: String, turn: Long, continued: Boolean) {
         val asked = openQuestion.value
         openQuestion.value = null
         val answersAgent = agentAsked
         agentAsked = false
-        val commands = CommandParser.parse(text)
+        if (continued && asked == null && !answersAgent) {
+            if (FollowUp.isGoodbye(text)) {
+                saidGoodbye = true
+                say(if (text.contains("thank", ignoreCase = true)) "You're welcome." else "Okay.")
+                return
+            }
+            if (FollowUp.isOnlyYes(text)) {
+                say("What can I do?")
+                return
+            }
+        }
+        var commands = CommandParser.parse(if (continued && asked == null) FollowUp.request(text) else text)
+        // "Yes" and "no, the other one" answer what a model said.
+        if (asked == null && (continued || answersAgent) && commands.singleOrNull().let { it == Command.Yes || it == Command.No }) {
+            commands = listOf(Command.Ask(text))
+        }
         if (asked == null && agent.ready && belongsToAgent(commands, answersAgent, agent.controlsScreen, agent.canResearch)) {
             askAgent(text, turn)
             return
@@ -197,7 +242,7 @@ class Assistant(
                         is Question.SendThis -> send(asked.to, asked.body)
                         is Question.CallThem -> call(asked.who)
                         is Question.WhatToSay -> null
-                    }
+                    }.also { didTask = true }
                 }.orEmpty()
                 asked.rest
             }
@@ -214,7 +259,8 @@ class Assistant(
                 answer(command.text, turn)
             } else {
                 try {
-                    attempt { execute(command, todo.drop(i + 1), turn) }?.let { replies += it }
+                    attempt { execute(command, todo.drop(i + 1), turn).also { if (FollowUp.isTask(command)) didTask = true } }?.let { replies += it }
+                    if (FollowUp.endsTalk(command)) saidGoodbye = true
                 } catch (e: AppNotFoundException) {
                     // "Go to the cheapest flight to Paris" sounds like an app name to the parser.
                     if (agent.controlsScreen) {
@@ -398,6 +444,7 @@ class Assistant(
         var narration: Job? = null
         val hands = object : Hands {
             override suspend fun step(text: String, aloud: Boolean, quiet: Boolean) {
+                didTask = true
                 currentWork.value = Work(text, quiet = quiet)
                 updateLine(line, "$text\u2026")
                 // Steps can be faster than speech, so the ones that come while it talks are only shown.
@@ -444,8 +491,10 @@ class Assistant(
             updateLine(line, "Stopped.")
             throw e
         } catch (e: CloudException) {
+            didTask = false
             "${e.message}."
         } catch (e: Exception) {
+            didTask = false
             Log.e("OpenVoice", "The agent failed", e)
             "Sorry, something went wrong with that."
         } finally {
@@ -454,8 +503,15 @@ class Assistant(
         }
         updateLine(line, reply)
         lastReply = reply
-        agentAsked = reply.trimEnd().endsWith('?')
+        noteQuestion(reply)
         speak(ReplyText.plain(reply))
+    }
+
+    private fun noteQuestion(reply: String) {
+        // "Anything else?" is no question for the model, because OpenVoice understands the answer itself.
+        val offered = settings.current.keepTalking && FollowUp.isOffer(reply)
+        if (offered) didTask = false
+        agentAsked = !offered && reply.trimEnd().endsWith('?')
     }
 
     /** Questions: first the user's own notes, then skills, then the language model. */
@@ -542,6 +598,7 @@ class Assistant(
         }
         speak(reply.finish())
         lastReply = reply.shown
+        noteQuestion(reply.shown)
         if (reply.shown.isBlank()) say("I don't have an answer to that.")
     }
 
@@ -592,6 +649,7 @@ class Assistant(
             "Turn on the flashlight. Remember that my locker code is 1 2 3 4. What's on my screen? Scroll down."
 
         private const val APPROVAL_MS = 90_000L
+        private const val TIDY_DELAY_MS = 12_000L
 
         /**
          * Built-in commands are instant, so they stay the first choice. The agent takes over when it asked
@@ -600,6 +658,8 @@ class Assistant(
         internal fun belongsToAgent(commands: List<Command>, answersAgent: Boolean, controlsScreen: Boolean, canResearch: Boolean): Boolean {
             val only = commands.singleOrNull()
             if (answersAgent && (only is Command.Ask || only == Command.Yes || only == Command.No)) return true
+            // Only the agent knows what "open it" or "call her" is about.
+            if (only != null && FollowUp.pointsBack(only)) return true
             // An answer is better than a browser full of results.
             if (canResearch && only is Command.WebSearch) return true
             if (!controlsScreen) return false

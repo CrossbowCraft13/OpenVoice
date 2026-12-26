@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.2.1] — 2026-12-26
+
+### Added
+- After a finished task, OpenVoice asks what else you need and keeps listening, so you don't have to say the wake word again. Say "that's all" or stay quiet to finish. It doesn't do this during calls or while something is playing. You can turn it off under Listening in Settings.
+
+### Fixed
+- The conversation ended after every reply that wasn't a question.
+- Listening stopped for good when another app was using the microphone. It now tries again.
+- "Yes" or "no" to a question from a model on the phone ended the conversation in place of answering it.
+- "Open it", "call her" and "play the second one" looked for something with that name. With a cloud model, the agent now works out what you mean.
+
 ## [2.2.0] — 2026-12-26
 
 ### Added

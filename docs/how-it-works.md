@@ -44,6 +44,10 @@ The wake model is a tiny speech recognizer, so it can listen for any English phr
 
 While "Try it out" is open in settings, `AssistantService.tryingOut` makes the loop report phrases without listening for a command.
 
+## Going on without a wake phrase
+
+After a spoken request, `Assistant.expectsMore` tells `AssistantService` to open the microphone again. If something was done, OpenVoice first asks "Anything else?" out loud. That question is not part of the chat. `FollowUp` recognizes a goodbye, a bare "yes", and requests that start with either. The conversation ends with a goodbye, after seven quiet seconds, or when `Phone` reports a call or another app playing, because the microphone would take that for the user.
+
 ## Voices
 
 `Speaker` queues replies and plays them with one of two engines, in the voice and `Tone` from the settings.
