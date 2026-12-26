@@ -274,6 +274,28 @@ class OnDeviceTest {
         }
     }
 
+    /** While nothing happens on the user's screen, the bar stays small and leaves the app in front alone. */
+    @Test fun quietWorkShowsASmallBar() {
+        turnOnScreenControl()
+        val model = ScriptedModel({ SystemClock.sleep(6_000); "It's all done." })
+        model.use {
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.FULL) }
+            shell("input keyevent KEYCODE_HOME")
+            waitUntil("the home screen", 20) { !app.isVisible.value }
+            val job = app.assistant.submit("Please think about something for a while")
+            val stop = android.graphics.Rect()
+            waitUntil("the Stop button", 5) {
+                ScreenControlService.instance!!.windows.mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByText("Stop") }
+                    .firstOrNull { it.isClickable }?.getBoundsInScreen(stop) != null
+            }
+            screenshot("agent-quiet")
+            assertTrue("The bar is as wide as the screen: $stop", stop.right < app.resources.displayMetrics.widthPixels * 0.9)
+            runBlocking { job.join() }
+            assertEquals(null, model.failure)
+        }
+    }
+
     @Test fun agentCanBeStopped() {
         turnOnScreenControl()
         ScriptedModel({ """{"name":"wait","input":{"seconds":30}}""" }).use { model ->
