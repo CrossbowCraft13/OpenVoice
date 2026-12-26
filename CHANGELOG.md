@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Your own wake words, up to five at once, next to or in place of "Hey OpenVoice". Add them in Settings and use "Try it out" to see if your phone hears them.
+
 ## [2.0.0] — 2026-12-25
 
 Rewritten from scratch.

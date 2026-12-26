@@ -2,6 +2,7 @@ package io.github.crossbowcraft13.openvoice
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.crossbowcraft13.openvoice.speech.WakePhrases
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,6 +16,8 @@ enum class WakeSensitivity(val boost: Float, val threshold: Float) {
 data class Preferences(
     val setupDone: Boolean = false,
     val wakeWord: Boolean = true,
+    /** Never empty. The first one is shown on the home screen and in the notification. */
+    val wakePhrases: List<String> = listOf(WakePhrases.DEFAULT),
     val sensitivity: WakeSensitivity = WakeSensitivity.NORMAL,
     val speakReplies: Boolean = true,
     val speechRate: Float = 1.0f,
@@ -31,6 +34,8 @@ class Settings(context: Context) {
     private fun load() = Preferences(
         setupDone = store.getBoolean("setupDone", false),
         wakeWord = store.getBoolean("wakeWord", true),
+        wakePhrases = store.getString("wakePhrases", null).orEmpty().lines().filter { it.isNotBlank() }
+            .ifEmpty { listOf(WakePhrases.DEFAULT) },
         sensitivity = runCatching { WakeSensitivity.valueOf(store.getString("sensitivity", "NORMAL")!!) }
             .getOrDefault(WakeSensitivity.NORMAL),
         speakReplies = store.getBoolean("speakReplies", true),
@@ -45,6 +50,7 @@ class Settings(context: Context) {
         store.edit {
             putBoolean("setupDone", new.setupDone)
             putBoolean("wakeWord", new.wakeWord)
+            putString("wakePhrases", new.wakePhrases.joinToString("\n"))
             putString("sensitivity", new.sensitivity.name)
             putBoolean("speakReplies", new.speakReplies)
             putFloat("speechRate", new.speechRate)

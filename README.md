@@ -24,7 +24,7 @@ You can also type instead of talking, make OpenVoice your phone's assistant app,
 
 1. Download `OpenVoice-2.0.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
 2. Open OpenVoice and allow the microphone.
-3. Say "Hey OpenVoice" or tap the orange button.
+3. Say "Hey OpenVoice" or tap the orange button. You can choose your own wake words in Settings.
 
 It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone since 2017 has. If you have the old 1.0.0-beta, uninstall it first.
 
