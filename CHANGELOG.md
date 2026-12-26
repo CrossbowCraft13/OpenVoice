@@ -18,6 +18,14 @@
 - The agent looks things up in your notes and writes down how it did something, so it is quicker next time.
 - Your own wake words, up to five at once, next to or in place of "Hey OpenVoice". Add them in Settings and use "Try it out" to see if your phone hears them.
 
+- Web research by the agent itself, without opening a browser.
+- Background apps: with Shizuku on Android 14 or newer, the agent uses apps out of sight and reports back. Elsewhere it brings you back to the app you were in.
+- The agent says its main steps out loud, which can be turned off.
+
+### Changed
+- With a cloud model, "search the web for…" gets a spoken answer instead of a browser page.
+- The agent uses your screen only when nothing quieter works.
+
 ## [2.0.0] — 2026-12-25
 
 Rewritten from scratch.

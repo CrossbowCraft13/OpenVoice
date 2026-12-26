@@ -15,6 +15,7 @@ import io.github.crossbowcraft13.openvoice.cloud.CloudModels
 import io.github.crossbowcraft13.openvoice.llm.LanguageModels
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
 import io.github.crossbowcraft13.openvoice.memory.MemoryStore
+import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay
 import io.github.crossbowcraft13.openvoice.skill.Skills
 import io.github.crossbowcraft13.openvoice.speech.Speaker
 import io.github.crossbowcraft13.openvoice.update.UpdateNotices
@@ -38,7 +39,8 @@ class OpenVoiceApp : Application() {
     val cloud by lazy { CloudModels(this, settings) }
     val recipes by lazy { RecipeBook(File(filesDir, "recipes")) }
     val chat by lazy { ChatMemory(ChatLog(this)) }
-    private val agent by lazy { Agent(settings, cloud, AgentTools(phone, memory, recipes, settings, chat), recipes, chat) }
+    val hiddenDisplay by lazy { HiddenDisplay(this) }
+    private val agent by lazy { Agent(settings, cloud, AgentTools(phone, memory, recipes, settings, chat, cloud, hiddenDisplay), recipes, chat) }
     val assistant by lazy { Assistant(settings, memory, phone, speaker, llama, models, agent, chat, Skills.all, scope) }
     val updater by lazy { Updater(this, settings, scope) }
 

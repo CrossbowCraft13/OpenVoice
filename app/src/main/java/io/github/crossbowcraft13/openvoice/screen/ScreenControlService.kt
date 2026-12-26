@@ -98,10 +98,10 @@ class ScreenControlService : AccessibilityService() {
         )
     }
 
-    suspend fun scroll(direction: ScrollDirection): Boolean = eventually {
+    suspend fun scroll(direction: ScrollDirection, display: Int = Display.DEFAULT_DISPLAY): Boolean = eventually {
         val forward = direction == ScrollDirection.DOWN || direction == ScrollDirection.RIGHT
         val sideways = direction == ScrollDirection.LEFT || direction == ScrollDirection.RIGHT
-        val area = visibleNodes().filter { it.isScrollable }.maxByOrNull { node ->
+        val area = visibleNodes(root(display)).filter { it.isScrollable }.maxByOrNull { node ->
             Rect().also(node::getBoundsInScreen).let { it.width() * it.height() }
         }
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
@@ -116,7 +116,7 @@ class ScreenControlService : AccessibilityService() {
                 ScrollDirection.LEFT -> { moveTo(w * 0.15f, h / 2); lineTo(w * 0.85f, h / 2) }
             }
         }
-        gesture(path, 300)
+        gesture(path, 300, display)
     }
 
     /** The text on screen from top to bottom, without repeats. */
@@ -132,23 +132,40 @@ class ScreenControlService : AccessibilityService() {
     // For the agent, which reads the whole screen and picks from it.
     // ------------------------------------------------------------------------------------------
 
-    /** What the app in front shows once it has stopped changing. */
-    suspend fun settledContent(): ScreenContent<AccessibilityNodeInfo> = withContext(Dispatchers.Default) {
+    /** The top app window. Our own bar floats above it and is not part of it. */
+    private fun root(display: Int): AccessibilityNodeInfo? {
+        if (display != Display.DEFAULT_DISPLAY) {
+            if (Build.VERSION.SDK_INT < 30) return null
+            return windowsOnAllDisplays.get(display).orEmpty().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root
+        }
+        val here = windows
+        return here.firstOrNull { it.isActive && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }?.root
+            // While a hidden app is being used, the active window may be there instead.
+            ?: here.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root
+            ?: rootInActiveWindow
+    }
+
+    /** The package of the app in front on [display]. */
+    fun front(display: Int = Display.DEFAULT_DISPLAY): String? = root(display)?.packageName?.toString()
+
+    /**
+     * What the app in front shows once it has stopped changing. While it still shows [before], it gets
+     * a little longer, because the next page may belong to an app that has to start first.
+     */
+    suspend fun settledContent(display: Int = Display.DEFAULT_DISPLAY, before: String? = null): ScreenContent<AccessibilityNodeInfo> = withContext(Dispatchers.Default) {
         delay(400)
-        var last = content()
+        var last = content(display)
         for (round in 1..8) {
             delay(300)
-            val now = content()
-            if (now.items.isNotEmpty() && now.text == last.text) return@withContext now
+            val now = content(display)
+            if (now.items.isNotEmpty() && now.text == last.text && (now.text != before || round >= 6)) return@withContext now
             last = now
         }
         last
     }
 
-    private fun content(): ScreenContent<AccessibilityNodeInfo> {
-        // Our own bar floats above the app and is not part of it.
-        val root = windows.firstOrNull { it.isActive && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }?.root
-            ?: rootInActiveWindow
+    private fun content(display: Int): ScreenContent<AccessibilityNodeInfo> {
+        val root = root(display)
         var left = 3_000
         fun copy(node: AccessibilityNodeInfo, depth: Int): UiNode<AccessibilityNodeInfo>? {
             if (left-- <= 0 || depth > 60 || !node.isVisibleToUser) return null
@@ -173,27 +190,27 @@ class ScreenControlService : AccessibilityService() {
     }
 
     /** Taps [node] itself or the nearest thing around it that reacts to taps. False when it is gone. */
-    suspend fun tap(node: AccessibilityNodeInfo, long: Boolean): Boolean {
+    suspend fun tap(node: AccessibilityNodeInfo, long: Boolean, display: Int): Boolean {
         if (!node.refresh() || !node.isVisibleToUser) return false
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         var target: AccessibilityNodeInfo? = node
         while (target != null && !(if (long) target.isLongClickable else target.isClickable)) target = target.parent
         if (target?.performAction(action) == true) return true
         val box = Rect().also(node::getBoundsInScreen)
-        return !box.isEmpty && tapAt(box.exactCenterX(), box.exactCenterY(), long)
+        return !box.isEmpty && tapAt(box.exactCenterX(), box.exactCenterY(), long, display)
     }
 
-    suspend fun tapAt(x: Float, y: Float, long: Boolean): Boolean = withoutBar {
-        gesture(Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }, if (long) 900 else 60)
+    suspend fun tapAt(x: Float, y: Float, long: Boolean, display: Int): Boolean = withoutBar(display) {
+        gesture(Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }, if (long) 900 else 60, display)
     }
 
-    suspend fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float): Boolean = withoutBar {
-        gesture(Path().apply { moveTo(fromX.coerceAtLeast(0f), fromY.coerceAtLeast(0f)); lineTo(toX.coerceAtLeast(0f), toY.coerceAtLeast(0f)) }, 350)
+    suspend fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, display: Int): Boolean = withoutBar(display) {
+        gesture(Path().apply { moveTo(fromX.coerceAtLeast(0f), fromY.coerceAtLeast(0f)); lineTo(toX.coerceAtLeast(0f), toY.coerceAtLeast(0f)) }, 350, display)
     }
 
     /** Puts [text] into [node], or into the field being edited, in place of what is there. */
-    fun replaceText(node: AccessibilityNodeInfo?, text: String): Boolean {
-        val field = (node ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))?.takeIf { it.refresh() && it.isEditable } ?: return false
+    fun replaceText(node: AccessibilityNodeInfo?, text: String, display: Int): Boolean {
+        val field = (node ?: root(display)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))?.takeIf { it.refresh() && it.isEditable } ?: return false
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         return field.performAction(
             AccessibilityNodeInfo.ACTION_SET_TEXT,
@@ -202,15 +219,15 @@ class ScreenControlService : AccessibilityService() {
     }
 
     /** Presses the keyboard's enter, search or send key. */
-    fun pressEnter(): Boolean = Build.VERSION.SDK_INT >= 30 &&
-        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+    fun pressEnter(display: Int): Boolean = Build.VERSION.SDK_INT >= 30 &&
+        root(display)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true
 
     /** A picture of the screen, or null when the phone or the app in front doesn't allow one. */
-    suspend fun screenshot(): Screenshot? {
+    suspend fun screenshot(display: Int): Screenshot? {
         if (Build.VERSION.SDK_INT < 30) return null
         repeat(3) {
-            withoutBar { capture() }?.let { full ->
+            withoutBar(display) { capture(display) }?.let { full ->
                 return withContext(Dispatchers.Default) {
                     val shrink = (1_280f / maxOf(full.width, full.height)).coerceAtMost(1f)
                     val (w, h) = (full.width * shrink).toInt() to (full.height * shrink).toInt()
@@ -226,8 +243,8 @@ class ScreenControlService : AccessibilityService() {
     }
 
     @RequiresApi(30)
-    private suspend fun capture(): Bitmap? = suspendCancellableCoroutine { waiting ->
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+    private suspend fun capture(display: Int): Bitmap? = suspendCancellableCoroutine { waiting ->
+        takeScreenshot(display, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 val picture = result.hardwareBuffer.use { buffer ->
                     Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
@@ -240,8 +257,8 @@ class ScreenControlService : AccessibilityService() {
     }
 
     /** Hides our bar for a moment, so that it is not in the picture and does not catch the agent's own taps. */
-    private suspend fun <T> withoutBar(action: suspend () -> T): T {
-        val bar = bar ?: return action()
+    private suspend fun <T> withoutBar(display: Int, action: suspend () -> T): T {
+        val bar = bar?.takeIf { display == Display.DEFAULT_DISPLAY } ?: return action()
         withContext(Dispatchers.Main) { bar.hidden = true }
         try {
             delay(80)
@@ -254,9 +271,9 @@ class ScreenControlService : AccessibilityService() {
     private fun labelOf(node: AccessibilityNodeInfo): String =
         node.text?.toString()?.ifBlank { null } ?: node.contentDescription?.toString().orEmpty()
 
-    private fun visibleNodes(): Sequence<AccessibilityNodeInfo> = sequence {
+    private fun visibleNodes(root: AccessibilityNodeInfo? = rootInActiveWindow): Sequence<AccessibilityNodeInfo> = sequence {
         val waiting = ArrayDeque<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let(waiting::add)
+        root?.let(waiting::add)
         var seen = 0
         while (waiting.isNotEmpty() && seen++ < 3_000) {
             val node = waiting.removeLast()
@@ -274,9 +291,10 @@ class ScreenControlService : AccessibilityService() {
         false
     }
 
-    private suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { waiting ->
+    private suspend fun gesture(path: Path, durationMs: Long, display: Int = Display.DEFAULT_DISPLAY): Boolean = suspendCancellableCoroutine { waiting ->
         val description = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .apply { if (Build.VERSION.SDK_INT >= 30) setDisplayId(display) }.build()
         val accepted = dispatchGesture(description, object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) { if (waiting.isActive) waiting.resume(true) }
             override fun onCancelled(d: GestureDescription?) { if (waiting.isActive) waiting.resume(false) }

@@ -29,4 +29,6 @@ This product includes software from the following open-source projects:
 
 The agent's design (a tool loop with saved notes and self-written recipes) is inspired by
 Hermes Agent by Nous Research (https://github.com/NousResearch/hermes-agent, MIT License).
+
+Background apps use the Shizuku API (https://github.com/RikkaApps/Shizuku-API, MIT License).
 It contains no code from that project.

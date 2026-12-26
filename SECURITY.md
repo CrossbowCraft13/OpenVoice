@@ -31,6 +31,7 @@ OpenVoice is designed with a **zero-trust, privacy-first** security model:
 | Supply chain attack | Open source, reproducible builds |
 | Permission abuse | Each permission has a clear, documented purpose |
 | Accessibility misuse | The agent is off by default, works only on your request, shows each step and can be stopped |
+| Shizuku misuse | Optional. OpenVoice's helper can only open, launch on, go back on and close its hidden display. It stops with the app |
 | Misleading text on screen (prompt injection) | "Ask first" confirms important steps. The agent can't change OpenVoice's own settings. This lowers the risk and does not remove it, above all with full control |
 
 ### Not Protected Against (In Scope)

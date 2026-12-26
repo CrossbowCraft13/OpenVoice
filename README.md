@@ -41,7 +41,9 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 | Ask first | Uses your apps, and checks with you before sending, buying, deleting and similar steps |
 | Full control | Does everything your request needs without asking |
 
-While it works, a bar at the top of the screen says what it is doing and has a Stop button.
+It picks the quietest way that works: its own knowledge, then a web search by the cloud provider, then simple phone functions, and only then your apps. While it works, it says its main steps out loud, and a bar at the top of the screen has a Stop button. You can turn the talking off in Settings.
+
+**Background apps** let the agent use an app without showing it, then tell you what it found. Android doesn't allow this for ordinary apps, so it needs Android 14 or newer and the free [Shizuku](https://shizuku.rikka.app) app, which you start again after each restart of the phone. Without Shizuku, the app opens on your screen, and you get your own app back when the agent is done.
 
 **Cloud models** come from OpenRouter (browser sign-in, includes Claude, GPT and Gemini), Claude, OpenAI, Gemini, Grok, Groq, or any server that speaks the OpenAI format, such as Mistral, DeepSeek or Ollama on your own computer. The service may charge you. Anthropic doesn't allow other apps to sign in with a Claude subscription, so Claude works through OpenRouter or with a Claude Console key.
 
@@ -67,7 +69,8 @@ A cloud model gets far more of the chat than a model on the phone, and can also 
 - There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model you pick.
 - With a cloud model, your questions and tasks go to the service you chose as text, along with earlier parts of the chat and any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio stays on the phone.
 - Your sign-in or key is encrypted with a key held by the Android Keystore.
-- Asking it to search the web or navigate opens your browser or maps app, which do go online.
+- When the agent looks something up, your cloud provider runs the search and may charge for it. If it reads one particular page, your phone fetches that page directly.
+- Asking for directions, or for a web search without a cloud model, opens your maps app or browser, which do go online.
 - While the phone is locked, OpenVoice won't send messages, make calls, read the screen or share memories.
 
 ## Limits
@@ -78,6 +81,8 @@ A cloud model gets far more of the chat than a model on the phone, and can also 
 - After a restart of the phone, open the app once. Android doesn't let apps start the microphone by themselves.
 - Language models can be wrong, small ones especially, so check anything important.
 - The agent can misunderstand a screen, and text in an app or message could try to mislead it. "Ask first" recognises important steps by their wording and can miss one.
+- Web research works with every listed provider except your own server ("Something else").
+- Some apps refuse to run in the background or show nothing there. The agent then has to use your screen.
 - The agent needs Android 11 or newer to see pictures of the screen. Some apps, such as banking apps, block them.
 
 ## For developers

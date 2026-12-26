@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -25,6 +26,7 @@ class ControlBar(
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
     private var view: View? = null
+    private lateinit var pill: LinearLayout
     private lateinit var message: TextView
     private lateinit var yes: Button
     private lateinit var no: Button
@@ -52,6 +54,7 @@ class ControlBar(
         if (work == null) {
             view?.let(windows::removeView)
             view = null
+            layout.width = WindowManager.LayoutParams.MATCH_PARENT
             return
         }
         if (view == null) view = build().also {
@@ -59,6 +62,17 @@ class ControlBar(
             windows.addView(it, layout)
         }
         val asking = work.question != null
+        // While the agent works out of sight, the bar takes only the room it needs.
+        val small = work.quiet && !asking
+        message.maxLines = if (small) 1 else 5
+        message.maxWidth = if (small) dp(220) else Int.MAX_VALUE
+        message.layoutParams = LinearLayout.LayoutParams(if (small) WRAP else 0, WRAP, if (small) 0f else 1f)
+        val width = if (small) WRAP else WindowManager.LayoutParams.MATCH_PARENT
+        if (layout.width != width) {
+            layout.width = width
+            pill.layoutParams = LinearLayout.LayoutParams(width, WRAP)
+            windows.updateViewLayout(view, layout)
+        }
         message.text = work.question ?: work.step
         yes.visibility = if (asking) View.VISIBLE else View.GONE
         no.visibility = yes.visibility
@@ -81,13 +95,13 @@ class ControlBar(
         message = TextView(service).apply {
             setTextColor(Color.WHITE)
             textSize = 16f
-            maxLines = 5
+            ellipsize = TextUtils.TruncateAt.END
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         no = button(R.string.approval_no) { onAnswer(false) }
         yes = button(R.string.approval_yes) { onAnswer(true) }
         stop = button(R.string.agent_stop, onStop)
-        val pill = LinearLayout(service).apply {
+        pill = LinearLayout(service).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
@@ -105,6 +119,7 @@ class ControlBar(
     }
 
     private companion object {
+        const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
         const val ORANGE = 0xFFFF7A1A.toInt()
     }
 }

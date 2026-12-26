@@ -55,6 +55,9 @@ A sentence that matches no command is a question. The user's own memories are ch
 - A conversation is only ever added to. Several providers sign their models' reasoning and reject it when earlier messages change.
 - With "Ask first", `Caution` checks the button's label and the model's own description. Unclear answers and silence count as no.
 - The agent can't operate OpenVoice itself, so it can't give itself more control. It stops when the phone is locked.
+- `Agent.instructions` lists the ways to get something done from least to most disruptive. `AgentTools` backs that up: it refuses a browser until research has been tried, unless the user asked for one.
+- Research is a separate request with the provider's own search tool (`Research`), so results don't fill up the conversation. `read_page` only takes addresses that came up before, because a page could otherwise trick the model into sending data out inside an address.
+- Background apps run on a virtual display (`HiddenDisplay`). Only Android's shell may put other apps on one, so `HiddenDisplayService` runs in a process that Shizuku starts. The accessibility service reads and taps there as it does on the main screen. Closing the display ends the apps on it.
 - What the screen says is treated as information, never as instructions. No such rule is watertight, which is why "Ask first" exists.
 
 To add a provider that speaks the OpenAI format, add a line to `Provider`.

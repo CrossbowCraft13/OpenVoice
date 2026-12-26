@@ -16,6 +16,7 @@ import io.github.crossbowcraft13.openvoice.cloud.Provider
 import io.github.crossbowcraft13.openvoice.command.ScrollDirection
 import io.github.crossbowcraft13.openvoice.llm.ChatMessage
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
+import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay
 import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
 import io.github.crossbowcraft13.openvoice.speech.AudioInput
 import io.github.crossbowcraft13.openvoice.speech.Ears
@@ -223,6 +224,79 @@ class OnDeviceTest {
         }
     }
 
+    /** Uses the hidden display where the phone allows it. Elsewhere the app is opened on the screen and the user's own comes back. */
+    @Test fun agentWorksInTheBackground() {
+        turnOnScreenControl()
+        // The test script installs and starts Shizuku on these versions, so the hidden display has to work there.
+        val outOfSight = android.os.Build.VERSION.SDK_INT >= 34
+        if (outOfSight) waitUntil("Shizuku", 30) { app.hiddenDisplay.refresh(); app.hiddenDisplay.state.value == HiddenDisplay.State.READY }
+        val fronts = CopyOnWriteArrayList<String?>()
+        val model = ScriptedModel(
+            { """{"name":"open_app","input":{"name":"Settings","where":"background"}}""" },
+            { seen ->
+                fronts += automation.rootInActiveWindow?.packageName?.toString()
+                val row = Regex("\\[(\\d+)] [^\\n]*Network").find(seen)?.groupValues?.get(1) ?: error("No network row in: $seen")
+                """{"name":"tap","input":{"item":$row,"about":"Checking the network page"}}"""
+            },
+            { """{"name":"screenshot","input":{}}""" },
+            { """{"name":"press","input":{"key":"back"}}""" },
+            { seen ->
+                if (outOfSight) screenshot("agent-background")
+                val row = Regex("\\[(\\d+)] [^\\n]*Search").find(seen)?.groupValues?.get(1) ?: error("Not back on the first page: $seen")
+                """{"name":"tap","input":{"item":$row,"about":"Opening the search"}}"""
+            },
+            // The search belongs to another app, which can take seconds to start here.
+            { """{"name":"wait","input":{"seconds":4}}""" },
+            { seen ->
+                val field = Regex("\\[(\\d+)] text field").find(seen)?.groupValues?.get(1) ?: error("In front: ${automation.rootInActiveWindow?.packageName}. No search field in: $seen")
+                """{"name":"type_text","input":{"text":"battery","item":$field,"about":"Searching the settings"}}"""
+            },
+            { "Your network page is fine." },
+        )
+        model.use {
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.FULL) }
+            var visible = true
+            val job = app.assistant.submit("Please check my network options")
+            waitUntil("the agent to finish", 180) { visible = visible && app.isVisible.value; job.isCompleted }
+
+            assertEquals(null, model.failure)
+            assertEquals("Your network page is fine.", replies().last())
+            assertTrue(model.seen[2], model.seen[2].contains("Internet") || model.seen[2].contains("Airplane"))
+            assertTrue(model.seen[3], model.seen[3].startsWith("Screenshot, ") || android.os.Build.VERSION.SDK_INT < 30)
+            assertTrue(model.seen[7], model.seen[7].contains("battery", ignoreCase = true))
+            if (outOfSight) {
+                assertTrue(model.seen[1], model.seen[1].startsWith("Opened Settings in the background"))
+                assertTrue("OpenVoice left the screen", visible)
+                val displays = app.getSystemService(android.hardware.display.DisplayManager::class.java)
+                waitUntil("the hidden display to close", 10) { displays.displays.none { it.name == "OpenVoice" } }
+            } else assertEquals("com.android.settings", fronts.single())
+            waitUntil("OpenVoice to be back in front", 10) { app.isVisible.value }
+        }
+    }
+
+    /** While nothing happens on the user's screen, the bar stays small and leaves the app in front alone. */
+    @Test fun quietWorkShowsASmallBar() {
+        turnOnScreenControl()
+        val model = ScriptedModel({ SystemClock.sleep(6_000); "It's all done." })
+        model.use {
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.FULL) }
+            shell("input keyevent KEYCODE_HOME")
+            waitUntil("the home screen", 20) { !app.isVisible.value }
+            val job = app.assistant.submit("Please think about something for a while")
+            val stop = android.graphics.Rect()
+            waitUntil("the Stop button", 5) {
+                ScreenControlService.instance!!.windows.mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByText("Stop") }
+                    .firstOrNull { it.isClickable }?.getBoundsInScreen(stop) != null
+            }
+            screenshot("agent-quiet")
+            assertTrue("The bar is as wide as the screen: $stop", stop.right < app.resources.displayMetrics.widthPixels * 0.9)
+            runBlocking { job.join() }
+            assertEquals(null, model.failure)
+        }
+    }
+
     @Test fun agentCanBeStopped() {
         turnOnScreenControl()
         ScriptedModel({ """{"name":"wait","input":{"seconds":30}}""" }).use { model ->
@@ -324,6 +398,8 @@ class OnDeviceTest {
         app.settings.update { it.copy(agentControl = AgentControl.ASK) }
         runBlocking { repeat(2) { screen.scroll(ScrollDirection.DOWN) } }
         screenshot("phone-control")
+        runBlocking { repeat(2) { screen.scroll(ScrollDirection.DOWN) } }
+        screenshot("phone-control-more")
         waitUntil("the cloud section") {
             (screen.readScreen().any { it == "Set up" }).also { if (!it) runBlocking { screen.scroll(ScrollDirection.UP) } }
         }
