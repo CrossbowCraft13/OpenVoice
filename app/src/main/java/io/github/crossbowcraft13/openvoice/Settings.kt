@@ -30,6 +30,7 @@ data class Preferences(
     val autoUpdate: Boolean = true,
     val cloudProvider: Provider? = null,
     val cloudModel: String? = null,
+    val cloudContext: Int? = null,
     val customServer: String? = null,
     val agentControl: AgentControl = AgentControl.OFF,
 )
@@ -54,6 +55,7 @@ class Settings(context: Context) {
         autoUpdate = store.getBoolean("autoUpdate", true),
         cloudProvider = Provider.entries.find { it.name == store.getString("cloudProvider", null) },
         cloudModel = store.getString("cloudModel", null),
+        cloudContext = store.getInt("cloudContext", 0).takeIf { it > 0 },
         customServer = store.getString("customServer", null),
         agentControl = AgentControl.entries.find { it.name == store.getString("agentControl", null) } ?: AgentControl.OFF,
     )
@@ -73,6 +75,7 @@ class Settings(context: Context) {
             putBoolean("autoUpdate", new.autoUpdate)
             putString("cloudProvider", new.cloudProvider?.name)
             putString("cloudModel", new.cloudModel)
+            putInt("cloudContext", new.cloudContext ?: 0)
             putString("customServer", new.customServer)
             putString("agentControl", new.agentControl.name)
         }

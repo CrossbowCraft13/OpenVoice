@@ -61,7 +61,7 @@ fun CloudScreen(app: OpenVoiceApp, onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp).imePadding()) {
             item {
                 Text(
-                    "Your questions and tasks are sent to the service you connect, which may charge you for them. " +
+                    "Your questions and tasks, and what you said earlier in the chat, are sent to the service you connect, which may charge you for them. " +
                         "Your sign-in or key is stored encrypted on this phone.",
                     Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -75,7 +75,7 @@ fun CloudScreen(app: OpenVoiceApp, onBack: () -> Unit) {
                         }
                         when {
                             provider in connected && provider != current ->
-                                TextButton({ app.settings.update { it.copy(cloudProvider = provider, cloudModel = null) } }) { Text("Use") }
+                                TextButton({ app.settings.update { it.copy(cloudProvider = provider, cloudModel = null, cloudContext = null) } }) { Text("Use") }
                             provider !in connected && adding != provider -> TextButton({ adding = provider }) { Text("Connect") }
                         }
                         if (provider in connected) TextButton({ app.cloud.disconnect(provider) }) { Text("Disconnect") }
@@ -181,7 +181,7 @@ private fun ModelPicker(app: OpenVoiceApp, provider: Provider, selected: String?
                 val found = all.filter { model -> words.all { model.id.contains(it, true) || model.title.contains(it, true) } }
                 for (model in found.take(SHOWN)) Row(
                     Modifier.fillMaxWidth()
-                        .clickable(role = Role.RadioButton) { app.settings.update { it.copy(cloudModel = model.id) } }
+                        .clickable(role = Role.RadioButton) { app.settings.update { it.copy(cloudModel = model.id, cloudContext = model.context) } }
                         .heightIn(min = 48.dp).padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

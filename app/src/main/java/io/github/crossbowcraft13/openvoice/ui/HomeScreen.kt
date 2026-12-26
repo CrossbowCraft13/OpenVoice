@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,8 +36,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,14 +54,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.crossbowcraft13.openvoice.OpenVoiceApp
 import io.github.crossbowcraft13.openvoice.R
 import io.github.crossbowcraft13.openvoice.assistant.Assistant
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
-import io.github.crossbowcraft13.openvoice.assistant.Line
 import io.github.crossbowcraft13.openvoice.assistant.Phase
+import io.github.crossbowcraft13.openvoice.chat.ChatLog
+import io.github.crossbowcraft13.openvoice.chat.ChatMemory
+import io.github.crossbowcraft13.openvoice.chat.Line
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private val examples = listOf(
     "What time is it?", "Set a timer for 5 minutes", "Turn on the flashlight", "Open the camera",
@@ -73,6 +86,7 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
     val problem by AssistantService.problem.collectAsStateWithLifecycle()
     val preferences by app.settings.flow.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var clearing by remember { mutableStateOf(false) }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
@@ -81,12 +95,12 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
                     "OpenVoice", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                 )
-                if (lines.isNotEmpty()) TextButton({ app.assistant.clearConversation() }) { Text("Clear") }
+                if (lines.isNotEmpty()) TextButton({ clearing = true }) { Text("Clear") }
                 IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
             }
             UpdateBanner(app.updater)
             if (lines.isEmpty()) Examples(Modifier.weight(1f)) { app.assistant.submit(it) }
-            else Conversation(lines, Modifier.weight(1f))
+            else Conversation(lines, app.chat.log, Modifier.weight(1f))
 
             if (question is Assistant.Question.SendThis || question is Assistant.Question.CallThem) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -123,6 +137,13 @@ fun HomeScreen(app: OpenVoiceApp, access: Access, onSettings: () -> Unit) {
             TypeBox { app.assistant.submit(it) }
         }
     }
+    if (clearing) AlertDialog(
+        onDismissRequest = { clearing = false },
+        title = { Text("Delete the whole chat?") },
+        text = { Text("OpenVoice forgets everything you two talked about. Things you asked it to remember stay. This can't be undone.") },
+        confirmButton = { TextButton({ app.assistant.clearConversation(); clearing = false }) { Text("Delete") } },
+        dismissButton = { TextButton({ clearing = false }) { Text("Keep") } },
+    )
 }
 
 @Composable
@@ -143,11 +164,22 @@ private fun Examples(modifier: Modifier, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun Conversation(lines: List<Line>, modifier: Modifier) {
+private fun Conversation(lines: List<Line>, log: ChatLog, modifier: Modifier) {
     val list = rememberLazyListState()
-    LaunchedEffect(lines.size, lines.lastOrNull()?.text) { list.scrollToItem(lines.lastIndex, Int.MAX_VALUE / 2) }
+    // Older lines are read from storage when the user gets to the top.
+    LaunchedEffect(lines.first().id) {
+        snapshotFlow { list.firstVisibleItemIndex == 0 && list.canScrollForward }.first { it }
+        withContext(Dispatchers.IO) { log.loadOlder() }
+    }
+    LaunchedEffect(lines.last().id, lines.last().text) { list.scrollToItem(lines.lastIndex, Int.MAX_VALUE / 2) }
     LazyColumn(modifier.fillMaxWidth().padding(horizontal = 16.dp), list, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
-        items(lines, key = { it.id }) { line ->
+        itemsIndexed(lines, key = { _, line -> line.id }) { i, line ->
+            val day = ChatMemory.date(line.at)
+            if (i == 0 || ChatMemory.date(lines[i - 1].at) != day) Text(
+                if (day == LocalDate.now()) "Today" else day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)),
+                Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Box(Modifier.fillMaxWidth(), contentAlignment = if (line.fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),

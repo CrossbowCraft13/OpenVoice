@@ -9,6 +9,8 @@ import io.github.crossbowcraft13.openvoice.agent.AgentTools
 import io.github.crossbowcraft13.openvoice.agent.RecipeBook
 import io.github.crossbowcraft13.openvoice.assistant.Assistant
 import io.github.crossbowcraft13.openvoice.assistant.Phase
+import io.github.crossbowcraft13.openvoice.chat.ChatLog
+import io.github.crossbowcraft13.openvoice.chat.ChatMemory
 import io.github.crossbowcraft13.openvoice.cloud.CloudModels
 import io.github.crossbowcraft13.openvoice.llm.LanguageModels
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
@@ -35,8 +37,9 @@ class OpenVoiceApp : Application() {
     val phone by lazy { Phone(this) { isVisible.value } }
     val cloud by lazy { CloudModels(this, settings) }
     val recipes by lazy { RecipeBook(File(filesDir, "recipes")) }
-    private val agent by lazy { Agent(settings, cloud, AgentTools(phone, memory, recipes, settings), recipes) }
-    val assistant by lazy { Assistant(settings, memory, phone, speaker, llama, models, agent, Skills.all, scope) }
+    val chat by lazy { ChatMemory(ChatLog(this)) }
+    private val agent by lazy { Agent(settings, cloud, AgentTools(phone, memory, recipes, settings, chat), recipes, chat) }
+    val assistant by lazy { Assistant(settings, memory, phone, speaker, llama, models, agent, chat, Skills.all, scope) }
     val updater by lazy { Updater(this, settings, scope) }
 
     /** Whether one of OpenVoice's own screens is showing. */

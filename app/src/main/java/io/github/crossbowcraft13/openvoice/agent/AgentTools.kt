@@ -6,6 +6,7 @@ import io.github.crossbowcraft13.openvoice.BuildConfig
 import io.github.crossbowcraft13.openvoice.Settings
 import io.github.crossbowcraft13.openvoice.actions.Phone
 import io.github.crossbowcraft13.openvoice.actions.PhoneException
+import io.github.crossbowcraft13.openvoice.chat.ChatMemory
 import io.github.crossbowcraft13.openvoice.cloud.ToolCall
 import io.github.crossbowcraft13.openvoice.cloud.ToolResult
 import io.github.crossbowcraft13.openvoice.cloud.ToolSpec
@@ -40,6 +41,7 @@ class AgentTools(
     private val memory: MemoryStore,
     private val recipes: RecipeBook,
     private val settings: Settings,
+    private val chat: ChatMemory,
 ) {
     private var screen: ScreenContent<AccessibilityNodeInfo>? = null
     private var picture: Screenshot? = null
@@ -94,6 +96,7 @@ class AgentTools(
                 val found = memory.search(query).ifEmpty { memory.memories.value.takeLast(40) }
                 done(if (found.isEmpty()) "Nothing is saved." else found.joinToString("\n") { "- ${it.text}" })
             }
+            "search_conversation" -> done(chat.search(input.getString("query")).ifEmpty { "Nothing was found. Try other words." })
             "remember" -> {
                 memory.add(input.getString("fact"), System.currentTimeMillis())
                 done("Saved.")
@@ -265,6 +268,10 @@ class AgentTools(
                 Field("message", "string", "The text to send. Leave out to call instead.", needed = false),
             ),
             tool("recall", "Searches the notes the user asked OpenVoice to keep, such as facts about them and their preferences.", Field("query", "string", "Words to look for")),
+            tool(
+                "search_conversation", "Searches everything you and the user ever said to each other, word for word, with dates.",
+                Field("query", "string", "A few words that were probably used"),
+            ),
             tool("remember", "Saves a lasting fact or preference of the user. Never save passwords or things that only matter now.", Field("fact", "string", "One short sentence from the user's view, such as: my sister is called Ana")),
             tool("read_recipe", "Reads one of your saved recipes.", Field("name", "string", "The recipe's name")),
             tool(

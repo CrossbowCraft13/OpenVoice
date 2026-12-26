@@ -8,6 +8,11 @@
 - An agent that sees the screen and uses other apps to finish a task, with three settings: off, ask first and full control. A floating bar shows each step and can stop it.
 - The agent looks things up in your notes and writes down how it did something, so it is quicker next time.
 - Your own wake words, up to five at once, next to or in place of "Hey OpenVoice". Add them in Settings and use "Try it out" to see if your phone hears them.
+- One chat that never runs out. It is saved encrypted on your phone and is still there after a restart. When it gets too long for the model, OpenVoice summarizes the older parts and looks up earlier lines that fit your question.
+
+### Changed
+- "Clear" now deletes the saved chat, so it asks first.
+- Follow-up questions to a model on the phone start sooner, because it no longer reads the conversation again from the start.
 
 ## [2.0.0] — 2026-12-25
 

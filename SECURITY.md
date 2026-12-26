@@ -60,8 +60,8 @@ OpenVoice requires the following permissions:
 
 | Data | Storage | Encryption | Access |
 |------|---------|------------|--------|
-| Memories | SQLite + Vector index | AES-256-GCM | User-inspectable, deletable |
-| Knowledge graph | SQLite | AES-256-GCM | User-inspectable, deletable |
+| Memories | App-private file | AES-256-GCM | User-inspectable, deletable |
+| Chat | App-private files | AES-256-GCM | User-inspectable, deletable |
 | Preferences | DataStore / SharedPrefs | Not encrypted (no PII) | User-editable |
 | Models | App-private files | Not encrypted (public models) | Manageable via UI |
 | Audio buffer | In-memory only | Not persisted | Discarded after processing |

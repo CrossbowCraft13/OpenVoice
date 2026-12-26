@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
 import io.github.crossbowcraft13.openvoice.assistant.Phase
+import io.github.crossbowcraft13.openvoice.chat.ChatLog
 import io.github.crossbowcraft13.openvoice.cloud.Provider
 import io.github.crossbowcraft13.openvoice.command.ScrollDirection
 import io.github.crossbowcraft13.openvoice.llm.ChatMessage
@@ -248,6 +249,65 @@ class OnDeviceTest {
         assertTrue(reply.toString(), reply.contains("Paris"))
     }
 
+    /** The second question goes on from what the model has already read, the third one has to go back. */
+    @Test fun languageModelFollowsTheConversation() = runBlocking {
+        val model = File("/data/local/tmp/openvoice-test.gguf")
+        assumeTrue("No test model on this device", model.canRead())
+        val llama = LlamaEngine(app)
+        val messages = mutableListOf(
+            ChatMessage("system", "You are a helpful assistant. Answer in one short sentence. " + "The user likes long walks by the sea. ".repeat(30)),
+            ChatMessage("user", "My dog is called Biscuit."),
+        )
+        suspend fun ask(): String = StringBuilder().also { reply -> llama.chat(model, messages, 40) { reply.append(it) } }.toString()
+        val first = SystemClock.elapsedRealtime()
+        messages += ChatMessage("assistant", ask())
+        val second = SystemClock.elapsedRealtime()
+        messages += ChatMessage("user", "What is my dog called?")
+        val name = ask()
+        val third = SystemClock.elapsedRealtime()
+        android.util.Log.i("OpenVoice", "First answer ${second - first} ms, second ${third - second} ms")
+        assertTrue(name, name.contains("Biscuit"))
+        assertTrue("${second - first} ms, then ${third - second} ms", third - second < second - first)
+        messages.subList(1, messages.size).clear()
+        messages += ChatMessage("user", "What is the capital of France?")
+        val capital = ask()
+        assertTrue(capital, capital.contains("Paris"))
+        llama.unload()
+    }
+
+    @Test fun theChatIsStillThereAfterARestart() {
+        ask("What is 15 times 4")
+        val saved = ChatLog(app).lines.value
+        assertEquals(listOf("What is 15 times 4", "That's 60."), saved.map { it.text })
+        File(app.filesDir, "chat").listFiles()!!.forEach { assertFalse(it.name, it.readBytes().decodeToString().contains("times")) }
+    }
+
+    /** The service refuses the conversation halfway, so a new one has to take over without losing the thread. */
+    @Test fun agentGoesOnWhenTheConversationGetsTooLong() {
+        ask("Set volume to 40")
+        ScriptedModel(
+            { "Nice to meet you, Hunter." },
+            { TOO_LONG },
+            { "It was Hunter." },
+            { """{"name":"search_conversation","input":{"query":"volume"}}""" },
+            { seen -> if ("Set volume to 40" in seen) "You asked for 40." else "Not found: $seen" },
+        ).use { model ->
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted") }
+            assertEquals("Nice to meet you, Hunter.", ask("Hello there, people call me Hunter"))
+            assertEquals("It was Hunter.", ask("Which name did I give you"))
+            fun messages(request: Int) = JSONObject(model.requests[request]).getJSONArray("messages")
+            assertTrue(model.requests[0], messages(0).getJSONObject(1).getString("content").contains("Set volume to 40"))
+            assertEquals(4, messages(1).length())
+            // One message that holds everything, in place of the three before.
+            assertEquals(2, messages(2).length())
+            val fresh = messages(2).getJSONObject(1).getString("content")
+            assertTrue(fresh, fresh.contains("people call me Hunter") && fresh.endsWith("Which name did I give you"))
+            assertEquals("You asked for 40.", ask("How loud did I want it"))
+            assertEquals(null, model.failure)
+        }
+    }
+
     @Test fun screensLookRight() {
         ask("What is 15 times 4")
         screenshot("home")
@@ -375,12 +435,14 @@ class OnDeviceTest {
                 if (header.startsWith("Content-Length:", ignoreCase = true)) size = header.substringAfter(':').trim().toInt()
             }
             val body = ByteArray(size).also { java.io.DataInputStream(input).readFully(it) }.decodeToString()
+            var status = "200 OK"
             val answer = if (first.startsWith("GET /v1/models")) """{"data":[{"id":"scripted"}]}""" else {
                 val messages = JSONObject(body).getJSONArray("messages")
                 val result = (messages.length() - 1 downTo 0).map(messages::getJSONObject).firstOrNull { it.getString("role") == "tool" }
                 requests += body
                 seen += result?.getString("content").orEmpty()
                 val step = steps[requests.size - 1](seen.last())
+                if (step == TOO_LONG) status = "400 Bad Request"
                 val message = JSONObject().put("role", "assistant")
                 if (step.startsWith("{")) JSONObject(step).let { call ->
                     message.put("content", JSONObject.NULL).put(
@@ -392,10 +454,11 @@ class OnDeviceTest {
                         ),
                     )
                 } else message.put("content", step)
-                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message))).toString()
+                if (step == TOO_LONG) """{"error":{"message":"This model's maximum context length is 4096 tokens"}}"""
+                else JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message))).toString()
             }.toByteArray()
             visitor.getOutputStream().run {
-                write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 write(answer)
                 flush()
             }
@@ -405,5 +468,9 @@ class OnDeviceTest {
             server.close()
             worker.join(2_000)
         }
+    }
+
+    private companion object {
+        const val TOO_LONG = "too long"
     }
 }

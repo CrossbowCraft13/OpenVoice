@@ -2,8 +2,11 @@ package io.github.crossbowcraft13.openvoice.agent
 
 import io.github.crossbowcraft13.openvoice.AgentControl
 import io.github.crossbowcraft13.openvoice.assistant.Assistant
+import io.github.crossbowcraft13.openvoice.chat.Room
+import io.github.crossbowcraft13.openvoice.cloud.CloudException
 import io.github.crossbowcraft13.openvoice.command.Command
 import io.github.crossbowcraft13.openvoice.command.CommandParser
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -64,5 +67,37 @@ class AgentPartsTest {
         assertFalse(goesToAgent("Yes"))
         assertFalse(goesToAgent("What time is it", answers = true))
         assertEquals(listOf(Command.Yes), CommandParser.parse("Yes"))
+    }
+
+    @Test fun `a conversation that is too long is recognised whatever the service calls it`() {
+        for (message in listOf(
+            "The service said: prompt is too long: 210000 tokens > 200000 maximum",
+            "The service said: This model's maximum context length is 128000 tokens",
+            "The service said: Your input exceeds the context window of this model",
+            "The service said: Request too large for model",
+        )) assertTrue(message, Agent.isTooLong(CloudException(message, 400)))
+        assertTrue(Agent.isTooLong(CloudException("The service answered with error 413", 413)))
+        assertTrue(Agent.isTooLong(CloudException("That was too long for the model")))
+        assertFalse(Agent.isTooLong(CloudException("The service said: No such model", 404)))
+        assertFalse(Agent.isTooLong(CloudException("The service says you've reached its limit for now", 429)))
+        assertFalse(Agent.isTooLong(CloudException("I couldn't reach the cloud model. Check your connection")))
+    }
+
+    @Test fun `a task that goes on in a new conversation knows what is done`() {
+        assertEquals("", Agent.soFar(emptyList(), Room.PHONE))
+        val text = Agent.soFar(List(200) { "- tap {\"item\":$it}: Done" }, Room.PHONE)
+        assertTrue(text, text.contains("\"item\":199") && text.contains("earlier steps left out") && !text.contains("\"item\":1}"))
+        assertTrue(text.length < Room.PHONE.recent)
+    }
+
+    @Test fun `talking about earlier is a question`() {
+        for (text in listOf("Hello there, people call me Hunter", "Which name did I give you", "How loud did I want it"))
+            assertTrue(text, CommandParser.parse(text).single() is Command.Ask)
+    }
+
+    @Test fun `a picture counts the same whatever its file size`() {
+        val picture = JSONObject().put("url", "data:image/jpeg;base64," + "A".repeat(400_000))
+        assertTrue(Agent.tokens(picture) < 2_000)
+        assertTrue(Agent.tokens("word ".repeat(1_000)) in 1_000..2_000)
     }
 }

@@ -20,6 +20,7 @@ Microphone → wake phrase → end of speech → speech to text → CommandParse
 | `memory` | Encrypted notes and finding the right one for a question. |
 | `agent` | Finishes tasks with a cloud model: `Agent` runs the loop, `AgentTools` acts, `RecipeBook` keeps what it learned. |
 | `cloud` | Providers, their three request formats (`Wire`), keys and the OpenRouter sign-in. |
+| `chat` | The endless chat: `ChatLog` stores it, `ChatMemory` makes it fit the model. |
 | `llm` | Downloading models and running them with llama.cpp. |
 | `skill` | Small add-ons. |
 | `ui` | The Compose screens. |
@@ -57,6 +58,22 @@ A sentence that matches no command is a question. The user's own memories are ch
 - What the screen says is treated as information, never as instructions. No such rule is watertight, which is why "Ask first" exists.
 
 To add a provider that speaks the OpenAI format, add a line to `Provider`.
+
+## One endless chat
+
+`ChatLog` keeps every line, in encrypted files of 100 lines. `ChatMemory.recall` picks what a model gets before it answers. `Room` sets how much that is:
+
+| | Model on the phone | Cloud model |
+|---|---|---|
+| Newest lines, word for word | up to 4,400 characters | up to 32,000 |
+| Summaries of what came before | up to 1,760 | up to 12,800 |
+| Older lines that fit the question | up to 880 | up to 6,400, and it can search for more |
+
+- After a reply, `ChatMemory.tidy` summarizes lines that no longer fit. It keeps up to four part summaries and folds older ones into one story, so the total never grows. A new question interrupts it.
+- On the phone, llama.cpp keeps what it has already read. The start of the prompt therefore stays the same between questions, and the lines only move on when a part is summarized.
+- With a cloud model, `Agent` lets a conversation grow, then starts a new one from what `recall` gives. This happens at three quarters of the model's context or 80,000 tokens, after ten quiet minutes, or when the service says it is too long. A task that is under way continues with a list of the steps already done.
+- While the phone is locked, a model only gets what was said to the locked phone in the last ten minutes.
+- What OpenVoice reads out from another app's screen, and its reply when it forgets something, are never saved or sent on with the chat.
 
 ## Android rules worth knowing
 

@@ -118,10 +118,10 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
 
             Heading("Privacy")
             Text(
-                if (preferences.cloudModel == null) "Speech, commands and memories are handled on this phone. OpenVoice only goes online to look for updates and to download a language model you choose."
-                else "Your voice is turned into text on this phone. Questions and tasks go to ${preferences.cloudProvider?.title} as text, with any notes it looks up for them" +
+                if (preferences.cloudModel == null) "Speech, commands, memories and your chat stay on this phone. OpenVoice only goes online to look for updates and to download a language model you choose."
+                else "Your voice is turned into text on this phone. Questions and tasks go to ${preferences.cloudProvider?.title} as text, with what you said earlier in the chat and any notes it looks up for them" +
                     (if (preferences.agentControl == AgentControl.OFF) "." else " and what is on your screen while it works.") +
-                    " Simple commands such as timers stay on this phone. OpenVoice also goes online to look for updates.",
+                    " Simple commands such as timers are done on this phone. OpenVoice also goes online to look for updates.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedButton({ onOpen(Page.MEMORIES) }, Modifier.padding(vertical = 12.dp)) {

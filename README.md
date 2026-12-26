@@ -49,13 +49,23 @@ While it works, a bar at the top of the screen says what it is doing and has a S
 
 OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install the version after it by hand.
 
+## One endless chat
+
+You never have to start a new chat. OpenVoice keeps everything you two said, and gives the model as much of it as it can handle:
+
+- the latest part, word for word
+- a summary of what came before
+- older lines that fit your question
+
+A cloud model gets far more of the chat than a model on the phone, and can also search all of it. Summaries leave things out, and small models write rougher ones. For something that has to stay exact, say "Remember that…".
+
 ## Privacy
 
 - Speech recognition and the wake phrase run on the phone. Audio is never saved.
 - Replies use a voice installed on your phone. OpenVoice skips voices that need the network.
-- Memories are encrypted with a key held by the Android Keystore and left out of backups.
+- Memories and your chat are encrypted with a key held by the Android Keystore and left out of backups. "Clear" on the main screen deletes the chat. When you ask OpenVoice to forget something, it also goes from the chat.
 - There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model you pick.
-- With a cloud model, your questions and tasks go to the service you chose as text, along with any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio and simple commands stay on the phone.
+- With a cloud model, your questions and tasks go to the service you chose as text, along with earlier parts of the chat and any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio stays on the phone.
 - Your sign-in or key is encrypted with a key held by the Android Keystore.
 - Asking it to search the web or navigate opens your browser or maps app, which do go online.
 - While the phone is locked, OpenVoice won't send messages, make calls, read the screen or share memories.

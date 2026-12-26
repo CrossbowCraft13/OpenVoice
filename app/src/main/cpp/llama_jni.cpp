@@ -23,6 +23,7 @@ struct Engine {
     llama_model * model = nullptr;
     llama_context * context = nullptr;
     std::string chat_template;
+    std::vector<llama_token> seen;  // What the context holds, so that a conversation is not read again from the start.
     std::atomic<bool> cancelled{false};
 
     ~Engine() {
@@ -69,6 +70,10 @@ JNI_FN(jlong, nativeLoad)(JNIEnv * env, jclass, jbyteArray path, jint context_si
     engine->model = llama_model_load_from_file(to_string(env, path).c_str(), mp);
     if (engine->model) {
         llama_context_params cp = llama_context_default_params();
+        // Each token keeps two vectors of 16-bit numbers per layer. Large models only get half the context.
+        const int64_t per_token = 4LL * llama_model_n_layer(engine->model) * llama_model_n_head_kv(engine->model) *
+            llama_model_n_embd(engine->model) / std::max(1, llama_model_n_head(engine->model));
+        if (per_token * context_size > 160LL * 1024 * 1024) context_size /= 2;
         cp.n_ctx = std::min<uint32_t>(context_size, llama_model_n_ctx_train(engine->model));
         cp.n_batch = 256;
         cp.n_ubatch = 256;
@@ -135,9 +140,18 @@ JNI_FN(jint, nativeChat)(JNIEnv * env, jclass, jlong handle, jobjectArray roles,
     if ((int) tokens.size() + 32 > context_size) return -1;
     max_tokens = std::min(max_tokens, context_size - (int) tokens.size());
 
-    llama_memory_clear(llama_get_memory(engine->context), true);
+    // Keep what the last call already read. At least one token has to be read again to get an answer.
+    std::vector<llama_token> before;
+    before.swap(engine->seen);  // Stays empty if anything goes wrong below.
+    size_t same = 0;
+    while (same < before.size() && same + 1 < tokens.size() && before[same] == tokens[same]) same++;
+    llama_memory_t memory = llama_get_memory(engine->context);
+    if (same == 0 || !llama_memory_seq_rm(memory, 0, (llama_pos) same, -1)) {  // Some kinds of models can't go back partway.
+        llama_memory_clear(memory, true);
+        same = 0;
+    }
     const int batch = (int) llama_n_batch(engine->context);
-    for (size_t at = 0; at < tokens.size(); at += batch) {
+    for (size_t at = same; at < tokens.size(); at += batch) {
         int n = std::min<int>(batch, (int) (tokens.size() - at));
         if (llama_decode(engine->context, llama_batch_get_one(tokens.data() + at, n)) != 0) {
             return engine->cancelled ? 0 : -2;
@@ -152,6 +166,7 @@ JNI_FN(jint, nativeChat)(JNIEnv * env, jclass, jlong handle, jobjectArray roles,
 
     jmethodID on_bytes = env->GetMethodID(env->GetObjectClass(sink), "onBytes", "([B)V");
     int written = 0;
+    bool intact = true;
     while (written < max_tokens && !engine->cancelled) {
         llama_token token = llama_sampler_sample(sampler, engine->context, -1);
         if (llama_vocab_is_eog(vocab, token)) break;
@@ -165,8 +180,13 @@ JNI_FN(jint, nativeChat)(JNIEnv * env, jclass, jlong handle, jobjectArray roles,
             if (env->ExceptionCheck()) break;
         }
         written++;
-        if (llama_decode(engine->context, llama_batch_get_one(&token, 1)) != 0) break;
+        if (llama_decode(engine->context, llama_batch_get_one(&token, 1)) != 0) {
+            intact = false;
+            break;
+        }
+        tokens.push_back(token);
     }
+    if (intact) engine->seen = std::move(tokens);
     llama_sampler_free(sampler);
     return written;
 }
