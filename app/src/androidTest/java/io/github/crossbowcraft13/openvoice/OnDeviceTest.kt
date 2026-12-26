@@ -2,9 +2,11 @@ package io.github.crossbowcraft13.openvoice
 
 import android.app.UiAutomation
 import android.graphics.Bitmap
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,10 +23,17 @@ import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
 import io.github.crossbowcraft13.openvoice.speech.AudioInput
 import io.github.crossbowcraft13.openvoice.speech.Ears
 import io.github.crossbowcraft13.openvoice.speech.Microphone
+import io.github.crossbowcraft13.openvoice.speech.NaturalEngine
+import io.github.crossbowcraft13.openvoice.speech.NaturalVoice
 import io.github.crossbowcraft13.openvoice.speech.SAMPLE_RATE
+import io.github.crossbowcraft13.openvoice.speech.Tone
 import io.github.crossbowcraft13.openvoice.speech.WakePhrases
 import io.github.crossbowcraft13.openvoice.ui.MainActivity
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -44,7 +53,6 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 /** Runs the real app on a device, with the real models. Recordings stand in for a person speaking. */
 @RunWith(AndroidJUnit4::class)
@@ -380,6 +388,42 @@ class OnDeviceTest {
             assertEquals("You asked for 40.", ask("How loud did I want it"))
             assertEquals(null, model.failure)
         }
+    }
+
+    /** Downloads the voices (129 MB) unless they are already on the device. */
+    @Test fun naturalVoicesSpeak() {
+        if (app.voices.installed == null) {
+            app.voices.download()
+            waitUntil("the voices", seconds = 600) { app.voices.installed != null }
+        }
+        app.settings.update { it.copy(voice = NaturalVoice.ATLAS.name, tone = Tone.FORMAL) }
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build()
+        val engine = NaturalEngine(attributes)
+        for (tone in listOf(Tone.NATURAL, Tone.FORMAL)) {
+            val result = CompletableDeferred<Boolean>()
+            val start = SystemClock.elapsedRealtime()
+            engine.speak("Good evening. The timer is set for ten minutes.", app.voices.installed!!, NaturalVoice.ATLAS, tone.speed, tone.pitch) {
+                result.complete(it)
+            }
+            assertTrue("Nothing was played", runBlocking { withTimeout(120_000) { result.await() } })
+            val took = SystemClock.elapsedRealtime() - start
+            Log.i("OpenVoice", "Natural voice, ${tone.title}: $took ms")
+            assertTrue("Finished after $took ms, before the words could be heard", took > 1_500)
+        }
+        engine.unload()
+
+        // Stopping must cut a long reply short.
+        runBlocking {
+            app.speaker.enqueue("This is a long reply. ".repeat(40), 1f)
+            delay(3_000)
+            app.speaker.stop()
+            withTimeout(1_000) { app.speaker.awaitSilence() }
+        }
+
+        tap("Settings")
+        tap("Voice")
+        waitUntil("the list of voices") { find { it.text?.toString() == "Atlas" } != null }
+        screenshot("voices")
     }
 
     @Test fun screensLookRight() {

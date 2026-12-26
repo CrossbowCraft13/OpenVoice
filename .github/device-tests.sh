@@ -66,7 +66,12 @@ adb install -r "$(find "$apks" -name 'app-release*.apk' | head -1)"
 adb shell pm grant "$package" android.permission.RECORD_AUDIO
 adb shell am start -W -n "$package/.ui.MainActivity"
 wait_for "Start using OpenVoice"
-tap "Start using OpenVoice"
+# A busy emulator can lose a tap on a window that has only just opened, so check that this one worked.
+for _ in 1 2 3 4 5; do
+    tap "Start using OpenVoice"
+    sleep 3
+    if ! screen | grep -q "Start using OpenVoice"; then break; fi
+done
 # This line shows only after all speech models have loaded.
 wait_for "or tap to speak"
 tap "Or type here"

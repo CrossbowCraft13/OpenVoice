@@ -33,6 +33,8 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 
 **General questions** need a language model, which you can download in Settings. Everything else works right after installing.
 
+**Voices and tones** are under Replies in Settings. Use a voice already on your phone, or download ten natural ones, and pick a tone such as calm, cheerful or formal.
+
 **Phone control** lets a cloud model see your screen and use your apps. In Settings, set up a cloud model, turn on screen control, and choose how far it may go:
 
 | Setting | What the agent does |
@@ -64,9 +66,9 @@ A cloud model gets far more of the chat than a model on the phone, and can also 
 ## Privacy
 
 - Speech recognition and the wake phrase run on the phone. Audio is never saved.
-- Replies use a voice installed on your phone. OpenVoice skips voices that need the network.
+- Replies are spoken on your phone, by one of its own voices or a downloaded natural voice. OpenVoice skips voices that need the network.
 - Memories and your chat are encrypted with a key held by the Android Keystore and left out of backups. "Clear" on the main screen deletes the chat. When you ask OpenVoice to forget something, it also goes from the chat.
-- There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model you pick.
+- There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model or voices you pick.
 - With a cloud model, your questions and tasks go to the service you chose as text, along with earlier parts of the chat and any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio stays on the phone.
 - Your sign-in or key is encrypted with a key held by the Android Keystore.
 - When the agent looks something up, your cloud provider runs the search and may charge for it. If it reads one particular page, your phone fetches that page directly.

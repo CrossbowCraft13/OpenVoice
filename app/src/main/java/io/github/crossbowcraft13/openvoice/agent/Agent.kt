@@ -151,8 +151,11 @@ class Agent(
     private suspend fun ask(brain: CloudBrain, talk: Talk): Reply {
         val pictures = lastPictures
         lastPictures = emptyList()
+        // Added here, so that a new tone also applies to the conversation that is already going on.
+        val tone = settings.current.tone.wording
+        val system = if (tone.isEmpty()) talk.system else "${talk.system}\n\nWhen you talk to the user: ${tone.trim()}"
         return try {
-            brain.ask(talk.system, talk.specs, talk.history)
+            brain.ask(system, talk.specs, talk.history)
         } catch (e: CloudException) {
             if (pictures.isEmpty() || isTooLong(e) || e.status !in setOf(400, 404, 415, 422)) throw e
             // Most likely a model that only reads text. It never accepted these messages, so they can still change.
@@ -160,7 +163,7 @@ class Agent(
             talk.seesPictures = false
             repeat(lastResultCount) { talk.history.removeAt(talk.history.lastIndex) }
             talk.history += brain.wire.results(pictures.map(::withoutPicture))
-            brain.ask(talk.system, talk.specs, talk.history)
+            brain.ask(system, talk.specs, talk.history)
         }
     }
 

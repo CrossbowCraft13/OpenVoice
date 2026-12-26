@@ -12,7 +12,7 @@ Microphone → wake phrase → end of speech → speech to text → CommandParse
 
 | Package | Job |
 |---|---|
-| `speech` | `Ears` finds a wake phrase, the end of a sentence and its text. `Speaker` talks. |
+| `speech` | `Ears` finds a wake phrase, the end of a sentence and its text. `Speaker` talks, in the chosen voice and tone. |
 | `command` | Turns text into commands. Plain Kotlin without Android, so it is covered by fast unit tests. |
 | `assistant` | `AssistantService` runs the listening loop. `Assistant` carries out commands and holds the conversation. |
 | `actions` | Everything done through ordinary Android calls. |
@@ -21,7 +21,8 @@ Microphone → wake phrase → end of speech → speech to text → CommandParse
 | `agent` | Finishes tasks with a cloud model: `Agent` runs the loop, `AgentTools` acts, `RecipeBook` keeps what it learned. |
 | `cloud` | Providers, their three request formats (`Wire`), keys and the OpenRouter sign-in. |
 | `chat` | The endless chat: `ChatLog` stores it, `ChatMemory` makes it fit the model. |
-| `llm` | Downloading models and running them with llama.cpp. |
+| `llm` | The language models, run with llama.cpp. |
+| `download` | Fetching big optional files and checking them. |
 | `skill` | Small add-ons. |
 | `ui` | The Compose screens. |
 
@@ -42,6 +43,15 @@ After a wake phrase, `Ears` rewinds to just before it, so a command said in the 
 The wake model is a tiny speech recognizer, so it can listen for any English phrase without training. `WakePieces` cuts a phrase such as "Hey Jarvis" into the pieces the model knows (`▁HE Y ▁JA R VI S`), and the list is handed over each time listening starts. `assets/wake-pieces.txt` lists those pieces with their scores, taken from the `bpe.model` in the wake model's download. When the wake model changes, this file has to change with it.
 
 While "Try it out" is open in settings, `AssistantService.tryingOut` makes the loop report phrases without listening for a command.
+
+## Voices
+
+`Speaker` queues replies and plays them with one of two engines, in the voice and `Tone` from the settings.
+
+- `NaturalEngine` runs the optional Supertonic 3 pack (129 MB download, 10 voices) through sherpa-onnx. It makes the next sentence while the current one plays.
+- Android's own text to speech engine is used otherwise, and whenever the natural voices fail. Only its offline voices are offered.
+
+`Downloader` fetches both this pack and the language models, and checks their hashes.
 
 ## Order of answers
 

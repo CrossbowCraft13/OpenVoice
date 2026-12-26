@@ -508,7 +508,7 @@ class Assistant(
                     val prompt = buildString {
                         append("You are OpenVoice, a friendly voice assistant that runs entirely on the user's phone, without internet. ")
                         append("Your answers are read aloud, so use one to three short plain sentences without lists or symbols. ")
-                        append("If you are not sure, say so. It is $time.")
+                        append("If you are not sure, say so. ").append(settings.current.tone.wording).append("It is $time.")
                         if (facts.isNotEmpty()) append(" The user told you: ").append(facts.joinToString("; ") { it.text }).append('.')
                         if (earlier.digest.isNotEmpty()) append("\n\n").append(earlier.digest)
                     }

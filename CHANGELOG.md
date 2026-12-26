@@ -4,6 +4,8 @@
 
 ### Added
 - One chat that never runs out. It is saved encrypted on your phone and is still there after a restart. When it gets too long for the model, OpenVoice summarizes the older parts and looks up earlier lines that fit your question.
+- A choice of voices for spoken replies: ten natural voices that work offline after one 129 MB download, and every offline English voice already on the phone.
+- Tones: natural, calm, cheerful, formal and brisk. They change how the voice sounds and how the assistant words its answers.
 
 ### Changed
 - "Clear" now deletes the saved chat, so it asks first.

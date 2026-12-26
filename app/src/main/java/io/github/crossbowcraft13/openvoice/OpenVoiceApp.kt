@@ -17,6 +17,7 @@ import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
 import io.github.crossbowcraft13.openvoice.memory.MemoryStore
 import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay
 import io.github.crossbowcraft13.openvoice.skill.Skills
+import io.github.crossbowcraft13.openvoice.speech.NaturalVoices
 import io.github.crossbowcraft13.openvoice.speech.Speaker
 import io.github.crossbowcraft13.openvoice.update.UpdateNotices
 import io.github.crossbowcraft13.openvoice.update.Updater
@@ -32,7 +33,8 @@ class OpenVoiceApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings by lazy { Settings(this) }
     val memory by lazy { MemoryStore(this) }
-    val speaker by lazy { Speaker(this) }
+    val voices by lazy { NaturalVoices(this, settings, scope) }
+    val speaker by lazy { Speaker(this, settings, voices) }
     val models by lazy { LanguageModels(this, settings, scope) }
     private val llama by lazy { LlamaEngine(this) }
     val phone by lazy { Phone(this) { isVisible.value } }
@@ -73,6 +75,9 @@ class OpenVoiceApp : Application() {
     /** The language model is by far the biggest thing in memory, so give it back when Android asks. */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND) scope.launch { llama.unload() }
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            scope.launch { llama.unload() }
+            speaker.unload()
+        }
     }
 }

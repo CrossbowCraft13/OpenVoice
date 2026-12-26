@@ -3,6 +3,7 @@ package io.github.crossbowcraft13.openvoice
 import android.content.Context
 import androidx.core.content.edit
 import io.github.crossbowcraft13.openvoice.cloud.Provider
+import io.github.crossbowcraft13.openvoice.speech.Tone
 import io.github.crossbowcraft13.openvoice.speech.WakePhrases
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,9 @@ data class Preferences(
     val sensitivity: WakeSensitivity = WakeSensitivity.NORMAL,
     val speakReplies: Boolean = true,
     val speechRate: Float = 1.0f,
+    /** The name of a [NaturalVoice][io.github.crossbowcraft13.openvoice.speech.NaturalVoice] or of a voice on the phone. Null is the phone's usual voice. */
+    val voice: String? = null,
+    val tone: Tone = Tone.NATURAL,
     val confirmMessages: Boolean = true,
     val modelFile: String? = null,
     val autoUpdate: Boolean = true,
@@ -51,6 +55,8 @@ class Settings(context: Context) {
             .getOrDefault(WakeSensitivity.NORMAL),
         speakReplies = store.getBoolean("speakReplies", true),
         speechRate = store.getFloat("speechRate", 1.0f),
+        voice = store.getString("voice", null),
+        tone = Tone.entries.find { it.name == store.getString("tone", null) } ?: Tone.NATURAL,
         confirmMessages = store.getBoolean("confirmMessages", true),
         modelFile = store.getString("modelFile", null),
         autoUpdate = store.getBoolean("autoUpdate", true),
@@ -72,6 +78,8 @@ class Settings(context: Context) {
             putString("sensitivity", new.sensitivity.name)
             putBoolean("speakReplies", new.speakReplies)
             putFloat("speechRate", new.speechRate)
+            putString("voice", new.voice)
+            putString("tone", new.tone.name)
             putBoolean("confirmMessages", new.confirmMessages)
             putString("modelFile", new.modelFile)
             putBoolean("autoUpdate", new.autoUpdate)
