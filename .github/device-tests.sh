@@ -44,7 +44,6 @@ for _ in $(seq 30); do
     sleep 2
 done
 adb pull "/sdcard/Android/data/$package.debug/files/screenshots" "$results/" || true
-for picture in "$results"/screenshots/*.jpg; do echo "PICTURE $(basename "$picture") $(base64 -w0 "$picture")"; done
 
 # The release build goes through R8, which can break what works in a debug build.
 screen() { adb exec-out uiautomator dump /dev/tty; }

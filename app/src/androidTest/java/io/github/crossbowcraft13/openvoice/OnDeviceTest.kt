@@ -390,7 +390,6 @@ class OnDeviceTest {
         SystemClock.sleep(1_500)
         val folder = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { automation.takeScreenshot()?.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        File(folder, "$name.jpg").outputStream().use { out -> automation.takeScreenshot()?.let { Bitmap.createScaledBitmap(it.copy(Bitmap.Config.ARGB_8888, false), 432, 432 * it.height / it.width, true) }?.compress(Bitmap.CompressFormat.JPEG, 70, out) }
     }
 
     private fun waitUntil(what: String, seconds: Int = 90, ready: () -> Boolean) {
