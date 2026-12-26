@@ -9,6 +9,16 @@ mkdir -p "$results"
 
 adb install -r "$(find "$apks" -name '*androidTest*.apk' | head -1)"
 adb install -r "$(find "$apks" -name 'app-debug.apk' | head -1)"
+# Background apps need Shizuku. On these versions it is started the way its own instructions say.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 34 ]; then
+    curl -fsSL --retry 3 -o shizuku.apk https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk
+    echo "6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f  shizuku.apk" | sha256sum -c
+    adb install -r shizuku.apk
+    # Granted before it starts, because it reads the permissions then.
+    adb shell pm grant "$package.debug" moe.shizuku.manager.permission.API_V23
+    folder=$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d '\r' | sed 's/^package://; s/base.apk$//')
+    adb shell "${folder}lib/x86_64/libshizuku.so"
+fi
 if [ -f test.gguf ]; then
     adb push test.gguf /data/local/tmp/openvoice-test.gguf
     adb shell chmod 644 /data/local/tmp/openvoice-test.gguf
@@ -26,6 +36,8 @@ adb shell dumpsys activity | grep -i mShowDialogs || true
 adb logcat -c || true
 adb shell am instrument -w "$package.debug.test/androidx.test.runner.AndroidJUnitRunner" | tee "$results/tests.txt"
 adb logcat -d > "$results/logcat.txt" || true
+# What the app itself had to say, so that a failure can be understood from the CI log alone.
+grep -E " OpenVoice *:" "$results/logcat.txt" | tail -80 || true
 # Switching to root restarts the connection, whether or not the command reports success.
 adb root || true
 sleep 3
@@ -56,7 +68,12 @@ adb install -r "$(find "$apks" -name 'app-release*.apk' | head -1)"
 adb shell pm grant "$package" android.permission.RECORD_AUDIO
 adb shell am start -W -n "$package/.ui.MainActivity"
 wait_for "Start using OpenVoice"
-tap "Start using OpenVoice"
+# A busy emulator can lose a tap on a window that has only just opened, so check that this one worked.
+for _ in 1 2 3 4 5; do
+    tap "Start using OpenVoice"
+    sleep 3
+    if ! screen | grep -q "Start using OpenVoice"; then break; fi
+done
 # This line shows only after all speech models have loaded.
 wait_for "or tap to speak"
 tap "Or type here"

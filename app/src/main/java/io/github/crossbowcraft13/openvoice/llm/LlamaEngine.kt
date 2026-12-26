@@ -16,13 +16,19 @@ import java.io.File
 
 data class ChatMessage(val role: String, val text: String)
 
+/** The messages don't fit in the model's context. Nothing has been written yet. */
+class TooLongException : IllegalStateException("That is too long for the language model")
+
 /** Runs a GGUF language model on the phone's processor with llama.cpp. */
 class LlamaEngine(private val context: Context) {
     private val lock = Mutex()
     private var handle = 0L
     private var loadedPath: String? = null
 
-    /** Streams the reply in pieces of whole characters. Loads [model] first when needed. */
+    /**
+     * Streams the reply in pieces of whole characters. What [messages] share with the last call is not
+     * read again, so keep the start of a conversation the same. Loads [model] first when needed.
+     */
     suspend fun chat(model: File, messages: List<ChatMessage>, maxTokens: Int = 320, onText: (String) -> Unit) =
         lock.withLock {
             withContext(Dispatchers.Default) {
@@ -45,7 +51,7 @@ class LlamaEngine(private val context: Context) {
                         maxTokens, 0.6f, decoder,
                     )
                     decoder.finish()
-                    check(result != -1) { "That is too long for the language model" }
+                    if (result == -1) throw TooLongException()
                     check(result >= 0) { "The language model failed" }
                 } finally {
                     withContext(NonCancellable) { watcher.cancelAndJoin() }
@@ -74,7 +80,8 @@ class LlamaEngine(private val context: Context) {
     }
 
     companion object {
-        private const val CONTEXT_TOKENS = 2048
+        /** Models that would need too much memory for this get half, see nativeLoad. */
+        private const val CONTEXT_TOKENS = 4096
         private var started = false
 
         @Synchronized

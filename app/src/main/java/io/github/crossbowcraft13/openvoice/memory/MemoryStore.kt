@@ -134,7 +134,7 @@ class MemoryStore(private val load: () -> ByteArray?, private val save: (ByteArr
         )
 
         /** "park" also finds "parked". */
-        private fun sameWord(a: String, b: String) =
+        internal fun sameWord(a: String, b: String) =
             a == b || (minOf(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)))
 
         internal fun keywords(text: String): Set<String> =

@@ -2,27 +2,38 @@ package io.github.crossbowcraft13.openvoice
 
 import android.app.UiAutomation
 import android.graphics.Bitmap
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.crossbowcraft13.openvoice.assistant.AssistantService
 import io.github.crossbowcraft13.openvoice.assistant.Phase
+import io.github.crossbowcraft13.openvoice.chat.ChatLog
 import io.github.crossbowcraft13.openvoice.cloud.Provider
 import io.github.crossbowcraft13.openvoice.command.ScrollDirection
 import io.github.crossbowcraft13.openvoice.llm.ChatMessage
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
+import io.github.crossbowcraft13.openvoice.screen.HiddenDisplay
 import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
 import io.github.crossbowcraft13.openvoice.speech.AudioInput
 import io.github.crossbowcraft13.openvoice.speech.Ears
 import io.github.crossbowcraft13.openvoice.speech.Microphone
+import io.github.crossbowcraft13.openvoice.speech.NaturalEngine
+import io.github.crossbowcraft13.openvoice.speech.NaturalVoice
 import io.github.crossbowcraft13.openvoice.speech.SAMPLE_RATE
+import io.github.crossbowcraft13.openvoice.speech.Tone
 import io.github.crossbowcraft13.openvoice.speech.WakePhrases
 import io.github.crossbowcraft13.openvoice.ui.MainActivity
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -42,7 +53,6 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 /** Runs the real app on a device, with the real models. Recordings stand in for a person speaking. */
 @RunWith(AndroidJUnit4::class)
@@ -222,6 +232,79 @@ class OnDeviceTest {
         }
     }
 
+    /** Uses the hidden display where the phone allows it. Elsewhere the app is opened on the screen and the user's own comes back. */
+    @Test fun agentWorksInTheBackground() {
+        turnOnScreenControl()
+        // The test script installs and starts Shizuku on these versions, so the hidden display has to work there.
+        val outOfSight = android.os.Build.VERSION.SDK_INT >= 34
+        if (outOfSight) waitUntil("Shizuku", 30) { app.hiddenDisplay.refresh(); app.hiddenDisplay.state.value == HiddenDisplay.State.READY }
+        val fronts = CopyOnWriteArrayList<String?>()
+        val model = ScriptedModel(
+            { """{"name":"open_app","input":{"name":"Settings","where":"background"}}""" },
+            { seen ->
+                fronts += automation.rootInActiveWindow?.packageName?.toString()
+                val row = Regex("\\[(\\d+)] [^\\n]*Network").find(seen)?.groupValues?.get(1) ?: error("No network row in: $seen")
+                """{"name":"tap","input":{"item":$row,"about":"Checking the network page"}}"""
+            },
+            { """{"name":"screenshot","input":{}}""" },
+            { """{"name":"press","input":{"key":"back"}}""" },
+            { seen ->
+                if (outOfSight) screenshot("agent-background")
+                val row = Regex("\\[(\\d+)] [^\\n]*Search").find(seen)?.groupValues?.get(1) ?: error("Not back on the first page: $seen")
+                """{"name":"tap","input":{"item":$row,"about":"Opening the search"}}"""
+            },
+            // The search belongs to another app, which can take seconds to start here.
+            { """{"name":"wait","input":{"seconds":4}}""" },
+            { seen ->
+                val field = Regex("\\[(\\d+)] text field").find(seen)?.groupValues?.get(1) ?: error("In front: ${automation.rootInActiveWindow?.packageName}. No search field in: $seen")
+                """{"name":"type_text","input":{"text":"battery","item":$field,"about":"Searching the settings"}}"""
+            },
+            { "Your network page is fine." },
+        )
+        model.use {
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.FULL) }
+            var visible = true
+            val job = app.assistant.submit("Please check my network options")
+            waitUntil("the agent to finish", 180) { visible = visible && app.isVisible.value; job.isCompleted }
+
+            assertEquals(null, model.failure)
+            assertEquals("Your network page is fine.", replies().last())
+            assertTrue(model.seen[2], model.seen[2].contains("Internet") || model.seen[2].contains("Airplane"))
+            assertTrue(model.seen[3], model.seen[3].startsWith("Screenshot, ") || android.os.Build.VERSION.SDK_INT < 30)
+            assertTrue(model.seen[7], model.seen[7].contains("battery", ignoreCase = true))
+            if (outOfSight) {
+                assertTrue(model.seen[1], model.seen[1].startsWith("Opened Settings in the background"))
+                assertTrue("OpenVoice left the screen", visible)
+                val displays = app.getSystemService(android.hardware.display.DisplayManager::class.java)
+                waitUntil("the hidden display to close", 10) { displays.displays.none { it.name == "OpenVoice" } }
+            } else assertEquals("com.android.settings", fronts.single())
+            waitUntil("OpenVoice to be back in front", 10) { app.isVisible.value }
+        }
+    }
+
+    /** While nothing happens on the user's screen, the bar stays small and leaves the app in front alone. */
+    @Test fun quietWorkShowsASmallBar() {
+        turnOnScreenControl()
+        val model = ScriptedModel({ SystemClock.sleep(6_000); "It's all done." })
+        model.use {
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted", agentControl = AgentControl.FULL) }
+            shell("input keyevent KEYCODE_HOME")
+            waitUntil("the home screen", 20) { !app.isVisible.value }
+            val job = app.assistant.submit("Please think about something for a while")
+            val stop = android.graphics.Rect()
+            waitUntil("the Stop button", 5) {
+                ScreenControlService.instance!!.windows.mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByText("Stop") }
+                    .firstOrNull { it.isClickable }?.getBoundsInScreen(stop) != null
+            }
+            screenshot("agent-quiet")
+            assertTrue("The bar is as wide as the screen: $stop", stop.right < app.resources.displayMetrics.widthPixels * 0.9)
+            runBlocking { job.join() }
+            assertEquals(null, model.failure)
+        }
+    }
+
     @Test fun agentCanBeStopped() {
         turnOnScreenControl()
         ScriptedModel({ """{"name":"wait","input":{"seconds":30}}""" }).use { model ->
@@ -248,6 +331,114 @@ class OnDeviceTest {
         assertTrue(reply.toString(), reply.contains("Paris"))
     }
 
+    /** The second question goes on from what the model has already read, the third one has to go back. */
+    @Test fun languageModelFollowsTheConversation() = runBlocking {
+        val model = File("/data/local/tmp/openvoice-test.gguf")
+        assumeTrue("No test model on this device", model.canRead())
+        val llama = LlamaEngine(app)
+        val messages = mutableListOf(
+            ChatMessage("system", "You are a helpful assistant. Answer in one short sentence. " + "The user likes long walks by the sea. ".repeat(30)),
+            ChatMessage("user", "My dog is called Biscuit."),
+        )
+        suspend fun ask(): String = StringBuilder().also { reply -> llama.chat(model, messages, 40) { reply.append(it) } }.toString()
+        val first = SystemClock.elapsedRealtime()
+        messages += ChatMessage("assistant", ask())
+        val second = SystemClock.elapsedRealtime()
+        messages += ChatMessage("user", "What is my dog called?")
+        val name = ask()
+        val third = SystemClock.elapsedRealtime()
+        android.util.Log.i("OpenVoice", "First answer ${second - first} ms, second ${third - second} ms")
+        assertTrue(name, name.contains("Biscuit"))
+        assertTrue("${second - first} ms, then ${third - second} ms", third - second < second - first)
+        messages.subList(1, messages.size).clear()
+        messages += ChatMessage("user", "What is the capital of France?")
+        val capital = ask()
+        assertTrue(capital, capital.contains("Paris"))
+        llama.unload()
+    }
+
+    @Test fun theChatIsStillThereAfterARestart() {
+        ask("What is 15 times 4")
+        val saved = ChatLog(app).lines.value
+        assertEquals(listOf("What is 15 times 4", "That's 60."), saved.map { it.text })
+        File(app.filesDir, "chat").listFiles()!!.forEach { assertFalse(it.name, it.readBytes().decodeToString().contains("times")) }
+    }
+
+    /** The service refuses the conversation halfway, so a new one has to take over without losing the thread. */
+    @Test fun agentGoesOnWhenTheConversationGetsTooLong() {
+        ask("Set volume to 40")
+        ScriptedModel(
+            { "Nice to meet you, Hunter." },
+            { TOO_LONG },
+            { "It was Hunter." },
+            { """{"name":"search_conversation","input":{"query":"volume"}}""" },
+            { seen -> if ("Set volume to 40" in seen) "You asked for 40." else "Not found: $seen" },
+        ).use { model ->
+            runBlocking { app.cloud.connect(Provider.CUSTOM, "", "http://127.0.0.1:${model.port}") }.getOrThrow()
+            app.settings.update { it.copy(cloudModel = "scripted") }
+            assertEquals("Nice to meet you, Hunter.", ask("Hello there, people call me Hunter"))
+            assertEquals("It was Hunter.", ask("Which name did I give you"))
+            fun messages(request: Int) = JSONObject(model.requests[request]).getJSONArray("messages")
+            assertTrue(model.requests[0], messages(0).getJSONObject(1).getString("content").contains("Set volume to 40"))
+            assertEquals(4, messages(1).length())
+            // One message that holds everything, in place of the three before.
+            assertEquals(2, messages(2).length())
+            val fresh = messages(2).getJSONObject(1).getString("content")
+            assertTrue(fresh, fresh.contains("people call me Hunter") && fresh.endsWith("Which name did I give you"))
+            assertEquals("You asked for 40.", ask("How loud did I want it"))
+            assertEquals(null, model.failure)
+        }
+    }
+
+    /** Downloads the voices (129 MB) unless they are already on the device. */
+    @Test fun naturalVoicesSpeak() {
+        if (app.voices.installed == null) {
+            app.voices.download()
+            waitUntil("the voices", seconds = 600) { app.voices.installed != null }
+        }
+        app.settings.update { it.copy(voice = NaturalVoice.ATLAS.name, tone = Tone.FORMAL) }
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build()
+        val engine = NaturalEngine(attributes)
+        for (tone in listOf(Tone.NATURAL, Tone.FORMAL)) {
+            val result = CompletableDeferred<Boolean>()
+            val start = SystemClock.elapsedRealtime()
+            engine.speak("Good evening. The timer is set for ten minutes.", app.voices.installed!!, NaturalVoice.ATLAS, tone.speed, tone.pitch) {
+                result.complete(it)
+            }
+            // The JARVIS dashboard moves with this.
+            var loudest = 0f
+            val played = runBlocking {
+                withTimeout(120_000) {
+                    while (!result.isCompleted) {
+                        loudest = maxOf(loudest, engine.level() ?: 0f)
+                        delay(20)
+                    }
+                    result.await()
+                }
+            }
+            assertTrue("Nothing was played", played)
+            assertTrue("The loudness stayed at $loudest", loudest > 0.1f)
+            assertNull(engine.level())
+            val took = SystemClock.elapsedRealtime() - start
+            Log.i("OpenVoice", "Natural voice, ${tone.title}: $took ms")
+            assertTrue("Finished after $took ms, before the words could be heard", took > 1_500)
+        }
+        engine.unload()
+
+        // Stopping must cut a long reply short.
+        runBlocking {
+            app.speaker.enqueue("This is a long reply. ".repeat(40), 1f)
+            delay(3_000)
+            app.speaker.stop()
+            withTimeout(1_000) { app.speaker.awaitSilence() }
+        }
+
+        tap("Settings")
+        tap("Voice")
+        waitUntil("the list of voices") { find { it.text?.toString() == "Atlas" } != null }
+        screenshot("voices")
+    }
+
     @Test fun screensLookRight() {
         ask("What is 15 times 4")
         screenshot("home")
@@ -257,6 +448,38 @@ class OnDeviceTest {
         screenshot("setup")
     }
 
+    @Test fun jarvisShowsTheAssistantAndMoves() {
+        app.settings.update { it.copy(jarvis = true) }
+        val start = SystemClock.elapsedRealtime()
+        ask("What is 15 times 4")
+        fun picture() = automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+        var first = picture()
+        // The core glows nearly white in the upper middle of the screen, and the threads around it drift.
+        val area = (first.height / 5 until first.height * 3 / 5 step 4).flatMap { y -> (first.width / 4 until first.width * 3 / 4 step 4).map { x -> x to y } }
+        fun brightest() = area.maxOf { (x, y) -> android.graphics.Color.luminance(first.getPixel(x, y)) }
+        // An emulator without a graphics card can take a while to prepare the shader.
+        while (brightest() <= 0.7f && SystemClock.elapsedRealtime() - start < 30_000) {
+            SystemClock.sleep(250)
+            first = picture()
+        }
+        Log.i("OpenVoice", "The assistant showed after ${SystemClock.elapsedRealtime() - start} ms, brightness ${brightest()}")
+        screenshot("jarvis")
+        assertTrue("No glowing core, the brightest point is ${brightest()}", brightest() > 0.7f)
+        SystemClock.sleep(1_500)
+        val second = picture()
+        val moved = area.count { (x, y) -> first.getPixel(x, y) != second.getPixel(x, y) }
+        assertTrue("Only $moved of ${area.size} points changed", moved > area.size / 10)
+        assertEquals(listOf("What is 15 times 4"), app.activityLog.entries.value.map { it.text })
+        app.settings.update { it.copy(chosenTheme = AppTheme.SUNSET, glass = true) }
+        screenshot("jarvis-glass")
+    }
+
+    @Test fun themesLookRight() {
+        ask("What is 15 times 4")
+        app.settings.update { it.copy(chosenTheme = AppTheme.NEBULA, glass = true) }
+        screenshot("home-glass")
+    }
+
     @Test fun cloudSettingsLookRight() {
         turnOnScreenControl()
         val screen = ScreenControlService.instance!!
@@ -264,6 +487,8 @@ class OnDeviceTest {
         app.settings.update { it.copy(agentControl = AgentControl.ASK) }
         runBlocking { repeat(2) { screen.scroll(ScrollDirection.DOWN) } }
         screenshot("phone-control")
+        runBlocking { repeat(2) { screen.scroll(ScrollDirection.DOWN) } }
+        screenshot("phone-control-more")
         waitUntil("the cloud section") {
             (screen.readScreen().any { it == "Set up" }).also { if (!it) runBlocking { screen.scroll(ScrollDirection.UP) } }
         }
@@ -375,12 +600,14 @@ class OnDeviceTest {
                 if (header.startsWith("Content-Length:", ignoreCase = true)) size = header.substringAfter(':').trim().toInt()
             }
             val body = ByteArray(size).also { java.io.DataInputStream(input).readFully(it) }.decodeToString()
+            var status = "200 OK"
             val answer = if (first.startsWith("GET /v1/models")) """{"data":[{"id":"scripted"}]}""" else {
                 val messages = JSONObject(body).getJSONArray("messages")
                 val result = (messages.length() - 1 downTo 0).map(messages::getJSONObject).firstOrNull { it.getString("role") == "tool" }
                 requests += body
                 seen += result?.getString("content").orEmpty()
                 val step = steps[requests.size - 1](seen.last())
+                if (step == TOO_LONG) status = "400 Bad Request"
                 val message = JSONObject().put("role", "assistant")
                 if (step.startsWith("{")) JSONObject(step).let { call ->
                     message.put("content", JSONObject.NULL).put(
@@ -392,10 +619,11 @@ class OnDeviceTest {
                         ),
                     )
                 } else message.put("content", step)
-                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message))).toString()
+                if (step == TOO_LONG) """{"error":{"message":"This model's maximum context length is 4096 tokens"}}"""
+                else JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message))).toString()
             }.toByteArray()
             visitor.getOutputStream().run {
-                write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 write(answer)
                 flush()
             }
@@ -405,5 +633,9 @@ class OnDeviceTest {
             server.close()
             worker.join(2_000)
         }
+    }
+
+    private companion object {
+        const val TOO_LONG = "too long"
     }
 }

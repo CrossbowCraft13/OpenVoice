@@ -19,11 +19,13 @@ A voice assistant for Android that runs on your phone. It hears "Hey OpenVoice",
 | "Why is the sky blue?" | Answers with a language model on the phone or in the cloud, if you added one |
 | "Find the pizza place Ana sent me and show me the way" | Works through your apps step by step, if you turned on phone control |
 
+**Make it yours:** Settings, then Customize, has a JARVIS dashboard with a fluid assistant in place of the chat, six gradient themes, and transparent liquid glass.
+
 You can also type instead of talking, make OpenVoice your phone's assistant app, or start it with a headset button.
 
 ## Install
 
-1. Download `OpenVoice-2.0.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
+1. Download `OpenVoice-2.2.0.apk` (66 MB) from [Releases](https://github.com/CrossbowCraft13/OpenVoice/releases) and open it. Android asks you to allow installs from your browser.
 2. Open OpenVoice and allow the microphone.
 3. Say "Hey OpenVoice" or tap the orange button. You can choose your own wake words in Settings.
 
@@ -33,6 +35,8 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 
 **General questions** need a language model, which you can download in Settings. Everything else works right after installing.
 
+**Voices and tones** are under Replies in Settings. Use a voice already on your phone, or download ten natural ones, and pick a tone such as calm, cheerful or formal.
+
 **Phone control** lets a cloud model see your screen and use your apps. In Settings, set up a cloud model, turn on screen control, and choose how far it may go:
 
 | Setting | What the agent does |
@@ -41,33 +45,48 @@ It needs Android 8 or newer and a 64-bit ARM processor, which almost every phone
 | Ask first | Uses your apps, and checks with you before sending, buying, deleting and similar steps |
 | Full control | Does everything your request needs without asking |
 
-While it works, a bar at the top of the screen says what it is doing and has a Stop button.
+It picks the quietest way that works: its own knowledge, then a web search by the cloud provider, then simple phone functions, and only then your apps. While it works, it says its main steps out loud, and a bar at the top of the screen has a Stop button. You can turn the talking off in Settings.
+
+**Background apps** let the agent use an app without showing it, then tell you what it found. Android doesn't allow this for ordinary apps, so it needs Android 14 or newer and the free [Shizuku](https://shizuku.rikka.app) app, which you start again after each restart of the phone. Without Shizuku, the app opens on your screen, and you get your own app back when the agent is done.
 
 **Cloud models** come from OpenRouter (browser sign-in, includes Claude, GPT and Gemini), Claude, OpenAI, Gemini, Grok, Groq, or any server that speaks the OpenAI format, such as Mistral, DeepSeek or Ollama on your own computer. The service may charge you. Anthropic doesn't allow other apps to sign in with a Claude subscription, so Claude works through OpenRouter or with a Claude Console key.
 
 ## Updates
 
-OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install the version after it by hand.
+OpenVoice looks for a new version twice a day and downloads it over Wi-Fi. Allow "Install updates" in its settings once, and on Android 12 and newer it then updates by itself while you're not using the phone. Older Android versions ask you to confirm each update. After an update, tap the notification to start listening again, because Android doesn't let apps start the microphone by themselves. You can turn automatic updates off in Settings. Version 2.0.0 can't update itself yet, so install 2.2.0 over it by hand.
+
+## One endless chat
+
+You never have to start a new chat. OpenVoice keeps everything you two said, and gives the model as much of it as it can handle:
+
+- the latest part, word for word
+- a summary of what came before
+- older lines that fit your question
+
+A cloud model gets far more of the chat than a model on the phone, and can also search all of it. Summaries leave things out, and small models write rougher ones. For something that has to stay exact, say "Remember that…".
 
 ## Privacy
 
 - Speech recognition and the wake phrase run on the phone. Audio is never saved.
-- Replies use a voice installed on your phone. OpenVoice skips voices that need the network.
-- Memories are encrypted with a key held by the Android Keystore and left out of backups.
-- There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model you pick.
-- With a cloud model, your questions and tasks go to the service you chose as text, along with any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio and simple commands stay on the phone.
+- Replies are spoken on your phone, by one of its own voices or a downloaded natural voice. OpenVoice skips voices that need the network.
+- Memories and your chat are encrypted with a key held by the Android Keystore and left out of backups. "Clear" on the main screen deletes the chat. When you ask OpenVoice to forget something, it also goes from the chat.
+- There are no analytics. Without a cloud model, the app goes online only to look for updates on GitHub and to download a language model or voices you pick.
+- With a cloud model, your questions and tasks go to the service you chose as text, along with earlier parts of the chat and any notes the agent looks up. With phone control on, it also gets the text and pictures of your screen while it works on a task. Password fields are left out of the text. Audio stays on the phone.
 - Your sign-in or key is encrypted with a key held by the Android Keystore.
-- Asking it to search the web or navigate opens your browser or maps app, which do go online.
+- When the agent looks something up, your cloud provider runs the search and may charge for it. If it reads one particular page, your phone fetches that page directly.
+- Asking for directions, or for a web search without a cloud model, opens your maps app or browser, which do go online.
 - While the phone is locked, OpenVoice won't send messages, make calls, read the screen or share memories.
 
 ## Limits
 
-- Version 2.0.0 was tested on Android 11 and 15 emulators, not yet on a physical phone. Please [report](https://github.com/CrossbowCraft13/OpenVoice/issues) anything that goes wrong on yours.
+- Version 2.2.0 was tested on Android 11 and 15 emulators, not yet on a physical phone. Please [report](https://github.com/CrossbowCraft13/OpenVoice/issues) anything that goes wrong on yours.
 - It understands English only.
 - Android doesn't let apps switch Wi-Fi, Bluetooth or location, so OpenVoice opens the right settings page.
 - After a restart of the phone, open the app once. Android doesn't let apps start the microphone by themselves.
 - Language models can be wrong, small ones especially, so check anything important.
 - The agent can misunderstand a screen, and text in an app or message could try to mislead it. "Ask first" recognises important steps by their wording and can miss one.
+- Web research works with every listed provider except your own server ("Something else").
+- Some apps refuse to run in the background or show nothing there. The agent then has to use your screen.
 - The agent needs Android 11 or newer to see pictures of the screen. Some apps, such as banking apps, block them.
 
 ## For developers

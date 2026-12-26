@@ -1,5 +1,6 @@
 package io.github.crossbowcraft13.openvoice.assistant
 
+import android.os.SystemClock
 import android.util.Log
 import io.github.crossbowcraft13.openvoice.Settings
 import io.github.crossbowcraft13.openvoice.actions.AppNotFoundException
@@ -8,6 +9,9 @@ import io.github.crossbowcraft13.openvoice.actions.Phone
 import io.github.crossbowcraft13.openvoice.actions.PhoneException
 import io.github.crossbowcraft13.openvoice.agent.Agent
 import io.github.crossbowcraft13.openvoice.agent.Hands
+import io.github.crossbowcraft13.openvoice.chat.ChatMemory
+import io.github.crossbowcraft13.openvoice.chat.Line
+import io.github.crossbowcraft13.openvoice.chat.Room
 import io.github.crossbowcraft13.openvoice.cloud.CloudException
 import io.github.crossbowcraft13.openvoice.command.Calculator
 import io.github.crossbowcraft13.openvoice.command.ClockTime
@@ -20,6 +24,7 @@ import io.github.crossbowcraft13.openvoice.command.VolumeChange
 import io.github.crossbowcraft13.openvoice.llm.ChatMessage
 import io.github.crossbowcraft13.openvoice.llm.LanguageModels
 import io.github.crossbowcraft13.openvoice.llm.LlamaEngine
+import io.github.crossbowcraft13.openvoice.llm.TooLongException
 import io.github.crossbowcraft13.openvoice.memory.MemoryStore
 import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
 import io.github.crossbowcraft13.openvoice.skill.Skill
@@ -29,12 +34,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -48,10 +53,11 @@ import java.time.format.FormatStyle
 
 enum class Phase { OFF, WAITING, LISTENING, THINKING, SPEAKING }
 
-/** What the agent is doing right now, and the question it is waiting on, if any. */
-data class Work(val step: String, val question: String? = null)
-
-data class Line(val id: Long, val fromUser: Boolean, val text: String)
+/**
+ * What the agent is doing right now, and the question it is waiting on, if any.
+ * It is [quiet] while nothing happens on the user's screen.
+ */
+data class Work(val step: String, val question: String? = null, val quiet: Boolean = false)
 
 /** Takes what the user said or typed, does it, and replies. */
 class Assistant(
@@ -62,11 +68,11 @@ class Assistant(
     private val llama: LlamaEngine,
     private val models: LanguageModels,
     private val agent: Agent,
+    private val chat: ChatMemory,
     private val skills: List<Skill>,
     private val scope: CoroutineScope,
 ) {
-    private val conversation = MutableStateFlow<List<Line>>(emptyList())
-    val lines: StateFlow<List<Line>> = conversation
+    val lines: StateFlow<List<Line>> = chat.log.lines
     val phase = MutableStateFlow(Phase.OFF)
 
     /** Set while OpenVoice waits for the answer to its own question. */
@@ -102,14 +108,21 @@ class Assistant(
     }
 
     private val busy = Mutex()
-    private var nextId = 0L
+
+    /** Summarizing older parts of the chat in the background. */
+    private var tidying: Job? = null
+    private var tidyAgainAt = 0L
+
+    /** Gets smaller if the model on the phone turns out to hold less. */
+    @Volatile
+    private var phoneRoom = Room.PHONE
     private var lastReply = ""
 
     /** For text typed in the app. */
     fun submit(text: String) = scope.launch { handle(text) }
 
     fun clearConversation() {
-        conversation.value = emptyList()
+        chat.clear()
         openQuestion.value = null
         agentAsked = false
         agent.forget()
@@ -142,27 +155,31 @@ class Assistant(
 
     suspend fun handle(text: String) = busy.withLock {
         val before = phase.value
-        addLine(true, text)
+        tidying?.cancelAndJoin()
+        val turn = addLine(true, text)
+        chat.log.save()
         phase.value = Phase.THINKING
         task = currentCoroutineContext().job
         try {
-            withContext(Dispatchers.Default) { respond(text) }
+            withContext(Dispatchers.Default) { respond(text, turn) }
             speaker.awaitSilence()
         } finally {
             task = null
+            chat.log.save()
+            tidying = scope.launch { tidyChat() }
             // The voice loop sets the next phase itself.
             if (before == Phase.OFF || before == Phase.WAITING) phase.value = before
         }
     }
 
-    private suspend fun respond(text: String) {
+    private suspend fun respond(text: String, turn: Long) {
         val asked = openQuestion.value
         openQuestion.value = null
         val answersAgent = agentAsked
         agentAsked = false
         val commands = CommandParser.parse(text)
-        if (asked == null && agent.ready && belongsToAgent(commands, answersAgent, agent.controlsScreen)) {
-            askAgent(text)
+        if (asked == null && agent.ready && belongsToAgent(commands, answersAgent, agent.controlsScreen, agent.canResearch)) {
+            askAgent(text, turn)
             return
         }
         val answer = commands.singleOrNull()
@@ -194,14 +211,14 @@ class Assistant(
             if (command is Command.Ask) {
                 if (replies.isNotEmpty()) say(replies.joinToString(" "))
                 replies.clear()
-                answer(command.text)
+                answer(command.text, turn)
             } else {
                 try {
-                    attempt { execute(command, todo.drop(i + 1)) }?.let { replies += it }
+                    attempt { execute(command, todo.drop(i + 1), turn) }?.let { replies += it }
                 } catch (e: AppNotFoundException) {
                     // "Go to the cheapest flight to Paris" sounds like an app name to the parser.
                     if (agent.controlsScreen) {
-                        askAgent(text)
+                        askAgent(text, turn)
                         return
                     }
                     replies += e.message!!
@@ -209,7 +226,8 @@ class Assistant(
             }
             if (openQuestion.value != null) break
         }
-        say(replies.filter { it.isNotEmpty() }.joinToString(" "))
+        // What was just forgotten, or read from another app, doesn't belong in the saved chat.
+        say(replies.filter { it.isNotEmpty() }.joinToString(" "), passing = todo.any { it is Command.Forget || it == Command.ReadScreen })
     }
 
     private suspend fun attempt(action: suspend () -> String?): String? = try {
@@ -226,7 +244,7 @@ class Assistant(
     }
 
     /** Does [command] and returns what to say about it. */
-    private suspend fun execute(command: Command, rest: List<Command>): String? {
+    private suspend fun execute(command: Command, rest: List<Command>, turn: Long): String? {
         if (command.isPrivate && phone.isLocked()) throw PhoneException("Please unlock your phone first.")
         return when (command) {
             is Command.OpenApp -> "Opening ${phone.openApp(command.name)}."
@@ -313,6 +331,8 @@ class Assistant(
             is Command.Forget -> {
                 val found = memory.search(command.query).firstOrNull() ?: return "I don't have anything saved about that."
                 memory.delete(found.id)
+                chat.forget(found.text, turn)
+                agent.forget()
                 "Forgotten: ${MemoryStore.toSecondPerson(found.text)}."
             }
             Command.ListMemories -> memory.memories.value.let { all ->
@@ -373,17 +393,27 @@ class Assistant(
         return text.trim().toString()
     }
 
-    private suspend fun askAgent(text: String) {
+    private suspend fun askAgent(text: String, turn: Long) {
         val line = addLine(false, "")
+        var narration: Job? = null
         val hands = object : Hands {
-            override fun step(text: String) {
-                currentWork.value = Work(text)
+            override suspend fun step(text: String, aloud: Boolean, quiet: Boolean) {
+                currentWork.value = Work(text, quiet = quiet)
                 updateLine(line, "$text\u2026")
+                // Steps can be faster than speech, so the ones that come while it talks are only shown.
+                if (!aloud || !settings.current.speakSteps || !settings.current.speakReplies || speaker.isBusy) return
+                speak("$text.")
+                narration?.cancel()
+                narration = scope.launch {
+                    speaker.awaitSilence()
+                    if (currentWork.value?.question == null) phase.value = Phase.THINKING
+                }
             }
 
             override suspend fun approve(question: String): Boolean {
                 val answer = CompletableDeferred<Boolean>().also { approval = it }
                 val before = currentWork.value
+                narration?.cancel()
                 currentWork.value = Work(before?.step.orEmpty(), question)
                 updateLine(line, question)
                 speak(question)
@@ -405,11 +435,11 @@ class Assistant(
                 }
             }
 
-            override suspend fun command(command: Command): String = execute(command, emptyList()).orEmpty().ifEmpty { "Done." }
+            override suspend fun command(command: Command): String = execute(command, emptyList(), turn).orEmpty().ifEmpty { "Done." }
         }
-        currentWork.value = Work("Thinking")
+        currentWork.value = Work("Thinking", quiet = true)
         val reply = try {
-            agent.run(text, phone.isLocked(), hands)
+            agent.run(text, turn, phone.isLocked(), hands)
         } catch (e: CancellationException) {
             updateLine(line, "Stopped.")
             throw e
@@ -419,6 +449,7 @@ class Assistant(
             Log.e("OpenVoice", "The agent failed", e)
             "Sorry, something went wrong with that."
         } finally {
+            narration?.cancel()
             currentWork.value = null
         }
         updateLine(line, reply)
@@ -428,7 +459,7 @@ class Assistant(
     }
 
     /** Questions: first the user's own notes, then skills, then the language model. */
-    private suspend fun answer(text: String) {
+    private suspend fun answer(text: String, turn: Long) {
         val locked = phone.isLocked()
         val known = memory.search(text)
         if (known.isNotEmpty()) {
@@ -442,7 +473,7 @@ class Assistant(
             }
         }
         if (agent.ready) {
-            askAgent(text)
+            askAgent(text, turn)
             return
         }
         val model = models.active
@@ -451,7 +482,7 @@ class Assistant(
             return
         }
         try {
-            chat(model, locked)
+            chat(model, text, turn, locked)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -460,22 +491,39 @@ class Assistant(
         }
     }
 
-    private suspend fun chat(model: java.io.File, locked: Boolean) = coroutineScope {
+    private suspend fun chat(model: java.io.File, question: String, turn: Long, locked: Boolean) = coroutineScope {
         val facts = if (locked) emptyList() else memory.memories.value.takeLast(12)
-        val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d yyyy, h:mm a"))
-        val prompt = buildString {
-            append("You are OpenVoice, a friendly voice assistant that runs entirely on the user's phone, without internet. ")
-            append("Your answers are read aloud, so use one to three short plain sentences without lists or symbols. ")
-            append("If you are not sure, say so. It is $now.")
-            if (facts.isNotEmpty()) append(" The user told you: ").append(facts.joinToString("; ") { it.text }).append('.')
+        // The start stays the same from one question to the next, because the model then doesn't read it again.
+        val now = LocalDateTime.now()
+        val time = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d yyyy")) + when (now.hour) {
+            in 5..11 -> ", in the morning"
+            in 12..17 -> ", in the afternoon"
+            else -> ", in the evening or at night"
         }
-        val history = conversation.value.takeLast(7).dropWhile { !it.fromUser }
-            .map { ChatMessage(if (it.fromUser) "user" else "assistant", it.text.take(600)) }
-
         val pieces = Channel<String>(Channel.UNLIMITED)
         launch {
             try {
-                llama.chat(model, listOf(ChatMessage("system", prompt)) + history) { pieces.trySend(it) }
+                while (true) {
+                    val earlier = chat.recall(question, turn, phoneRoom, System.currentTimeMillis(), locked, forCloud = false)
+                    val prompt = buildString {
+                        append("You are OpenVoice, a friendly voice assistant that runs entirely on the user's phone, without internet. ")
+                        append("Your answers are read aloud, so use one to three short plain sentences without lists or symbols. ")
+                        append("If you are not sure, say so. ").append(settings.current.tone.wording).append("It is $time.")
+                        if (facts.isNotEmpty()) append(" The user told you: ").append(facts.joinToString("; ") { it.text }).append('.')
+                        if (earlier.digest.isNotEmpty()) append("\n\n").append(earlier.digest)
+                    }
+                    val asked = if (earlier.excerpts.isEmpty()) question
+                    else "These lines from earlier may help:\n${earlier.excerpts}\n\nAnswer this: $question"
+                    val messages = listOf(ChatMessage("system", prompt)) +
+                        earlier.recent.map { ChatMessage(if (it.fromUser) "user" else "assistant", it.text) } + ChatMessage("user", asked)
+                    try {
+                        llama.chat(model, messages) { pieces.trySend(it) }
+                        break
+                    } catch (e: TooLongException) {
+                        if (phoneRoom.recent < 1_000) throw e
+                        phoneRoom = Room(phoneRoom.recent / 2)
+                    }
+                }
                 pieces.close()
             } catch (e: Exception) {
                 pieces.close(e)
@@ -490,16 +538,40 @@ class Assistant(
                 if (sentence.isNotEmpty()) speak(sentence)
             }
         } finally {
-            if (reply.shown.isBlank()) conversation.update { all -> all.filter { it.id != line } }
+            if (reply.shown.isBlank()) chat.log.remove(line)
         }
         speak(reply.finish())
         lastReply = reply.shown
         if (reply.shown.isBlank()) say("I don't have an answer to that.")
     }
 
-    private suspend fun say(text: String) {
+    /** Summarizes what no longer fits the model, between questions, so that nobody has to wait for it. */
+    private suspend fun tidyChat() {
+        if (SystemClock.elapsedRealtime() < tidyAgainAt) return
+        try {
+            val brain = agent.brain
+            val model = models.active
+            if (brain != null) chat.tidy(agent.room(brain)) { instructions, text -> agent.summarize(brain, instructions, text) }
+            else if (model != null) chat.tidy(phoneRoom) { instructions, text ->
+                val summary = ReplyText()
+                try {
+                    llama.chat(model, listOf(ChatMessage("system", instructions), ChatMessage("user", text)), maxTokens = 200) { summary.add(it) }
+                } catch (e: TooLongException) {
+                    throw ChatMemory.UnusableException(e)
+                }
+                summary.shown
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("OpenVoice", "The conversation could not be summarized now", e)
+            tidyAgainAt = SystemClock.elapsedRealtime() + 10 * 60_000L
+        }
+    }
+
+    private suspend fun say(text: String, passing: Boolean = false) {
         if (text.isBlank()) return
-        addLine(false, text)
+        addLine(false, text, passing)
         lastReply = text
         speak(text)
     }
@@ -510,14 +582,10 @@ class Assistant(
         speaker.enqueue(text, settings.current.speechRate)
     }
 
-    private fun addLine(fromUser: Boolean, text: String): Long {
-        val id = synchronized(this) { nextId++ }
-        conversation.update { (it + Line(id, fromUser, text)).takeLast(200) }
-        return id
-    }
+    private fun addLine(fromUser: Boolean, text: String, passing: Boolean = false): Long =
+        chat.log.add(fromUser, text, System.currentTimeMillis(), phone.isLocked(), passing)
 
-    private fun updateLine(id: Long, text: String) =
-        conversation.update { all -> all.map { if (it.id == id) it.copy(text = text) else it } }
+    private fun updateLine(id: Long, text: String) = chat.log.update(id, text)
 
     companion object {
         private const val HELP = "You can say things like: Open YouTube. Set a timer for ten minutes. Text Mom I'm on my way. " +
@@ -529,9 +597,11 @@ class Assistant(
          * Built-in commands are instant, so they stay the first choice. The agent takes over when it asked
          * something, and for tasks inside an app, such as "open YouTube and search for cats".
          */
-        internal fun belongsToAgent(commands: List<Command>, answersAgent: Boolean, controlsScreen: Boolean): Boolean {
+        internal fun belongsToAgent(commands: List<Command>, answersAgent: Boolean, controlsScreen: Boolean, canResearch: Boolean): Boolean {
             val only = commands.singleOrNull()
             if (answersAgent && (only is Command.Ask || only == Command.Yes || only == Command.No)) return true
+            // An answer is better than a browser full of results.
+            if (canResearch && only is Command.WebSearch) return true
             if (!controlsScreen) return false
             if (only == Command.ReadScreen) return true
             return commands.firstOrNull() is Command.OpenApp && commands.drop(1).any {

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,6 +27,8 @@ import io.github.crossbowcraft13.openvoice.command.MediaKey
 import io.github.crossbowcraft13.openvoice.command.SettingsPage
 import io.github.crossbowcraft13.openvoice.command.VolumeChange
 import io.github.crossbowcraft13.openvoice.screen.ScreenControlService
+
+class InstalledApp(val name: String, val component: ComponentName)
 
 data class Contact(val name: String, val number: String)
 
@@ -58,18 +61,30 @@ class Phone(private val context: Context, private val isAppVisible: () -> Boolea
         }
     }
 
-    /** Opens the installed app whose name is closest to [name] and returns its real name. */
-    fun openApp(name: String): String {
+    /** The installed app whose name is closest to [name]. */
+    fun findApp(name: String): InstalledApp? {
         val packages = context.packageManager
         val launchable = packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-        val app = Fuzzy.best(name, launchable) { it.loadLabel(packages).toString() }
+        return Fuzzy.best(name, launchable) { it.loadLabel(packages).toString() }
+            ?.let { InstalledApp(it.loadLabel(packages).toString(), ComponentName(it.activityInfo.packageName, it.activityInfo.name)) }
+    }
+
+    fun isBrowser(packageName: String): Boolean = context.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER), 0)
+        .any { it.activityInfo.packageName == packageName }
+
+    /** Brings an app back the way the user left it. False when it has no screen of its own to return to. */
+    fun returnTo(packageName: String): Boolean {
+        open(context.packageManager.getLaunchIntentForPackage(packageName) ?: return false, "I couldn't go back.")
+        return true
+    }
+
+    /** Opens the installed app whose name is closest to [name] and returns its real name. */
+    fun openApp(name: String): String {
+        val app = findApp(name)
         if (app != null) {
-            open(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setClassName(app.activityInfo.packageName, app.activityInfo.name),
-                "I couldn't open $name.",
-            )
-            return app.loadLabel(packages).toString()
+            open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(app.component), "I couldn't open $name.")
+            return app.name
         }
         // Phone makers rename these, so ask Android for whichever app does the job.
         val generic = when (Fuzzy.normalize(name)) {

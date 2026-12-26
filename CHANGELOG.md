@@ -1,6 +1,26 @@
 # Changelog
 
-## [2.1.0] — Unreleased
+## [2.2.0] — 2026-12-26
+
+### Added
+- One chat that never runs out. It is saved encrypted on your phone and is still there after a restart. When it gets too long for the model, OpenVoice summarizes the older parts and looks up earlier lines that fit your question.
+- A choice of voices for spoken replies: ten natural voices that work offline after one 129 MB download, and every offline English voice already on the phone.
+- Tones: natural, calm, cheerful, formal and brisk. They change how the voice sounds and how the assistant words its answers.
+- A JARVIS dashboard that replaces the chat with one fluid assistant. It moves with the sound of its voice and with yours, and lists each step the agent takes.
+- Six themes with gradient backgrounds, and liquid glass that lets them shine through bubbles, buttons and panels.
+- Web research by the agent itself, without opening a browser.
+- Background apps: with Shizuku on Android 14 or newer, the agent uses apps out of sight and reports back. Elsewhere it brings you back to the app you were in.
+- The agent says its main steps out loud, which can be turned off.
+
+### Changed
+- "Clear" now deletes the saved chat, so it asks first.
+- Follow-up questions to a model on the phone start sooner, because it no longer reads the conversation again from the start.
+- With a cloud model, "search the web for…" gets a spoken answer instead of a browser page.
+- The agent uses your screen only when nothing quieter works.
+
+## [2.1.0] — 2026-12-26
+
+A test build, not published on its own. Everything in it is part of 2.2.0.
 
 ### Added
 - OpenVoice keeps itself up to date from its GitHub releases. On Android 12 and newer, updates install by themselves while the phone is not in use, after you allow it once. Older versions ask you to confirm. You can turn this off in Settings.

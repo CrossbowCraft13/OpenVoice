@@ -32,6 +32,10 @@ private fun bearer(key: String?) = if (key.isNullOrEmpty()) emptyMap() else mapO
 private fun dataUrl(jpeg: ByteArray) = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
 private fun JSONArray?.objects(): List<JSONObject> = this?.let { all -> List(all.length()) { all.optJSONObject(it) }.filterNotNull() }.orEmpty()
 
+/** Some services refuse an empty list. */
+private fun JSONObject.putTools(tools: List<ToolSpec>, format: (ToolSpec) -> JSONObject): JSONObject =
+    if (tools.isEmpty()) this else put("tools", JSONArray(tools.map(format)))
+
 /** Unlike optString, never turns a JSON null into the word "null". */
 private fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
 
@@ -48,7 +52,7 @@ object ClaudeWire : Wire {
         .put("max_tokens", 16_000)
         .put("cache_control", JSONObject().put("type", "ephemeral"))
         .put("system", system)
-        .put("tools", JSONArray(tools.map { JSONObject().put("name", it.name).put("description", it.about).put("input_schema", it.parameters) }))
+        .putTools(tools) { JSONObject().put("name", it.name).put("description", it.about).put("input_schema", it.parameters) }
         .put("messages", JSONArray(history))
 
     override fun user(text: String): JSONObject = JSONObject().put("role", "user").put("content", text)
@@ -95,10 +99,10 @@ class ChatWire(private val keepsEverything: Boolean = false, private val maxToke
     override fun request(model: String, system: String, tools: List<ToolSpec>, history: List<JSONObject>): JSONObject = JSONObject()
         .put("model", model)
         .put("messages", JSONArray(listOf(JSONObject().put("role", "system").put("content", system)) + history))
-        .put("tools", JSONArray(tools.map {
+        .putTools(tools) {
             JSONObject().put("type", "function")
                 .put("function", JSONObject().put("name", it.name).put("description", it.about).put("parameters", it.parameters))
-        }))
+        }
         .apply { if (maxTokens != null) put("max_tokens", maxTokens) }
 
     override fun user(text: String): JSONObject = JSONObject().put("role", "user").put("content", text)
@@ -146,10 +150,10 @@ object ResponsesWire : Wire {
         .put("instructions", system)
         .put("input", JSONArray(history))
         .put("store", false)
-        .put("tools", JSONArray(tools.map {
+        .putTools(tools) {
             JSONObject().put("type", "function").put("name", it.name).put("description", it.about)
                 .put("parameters", it.parameters).put("strict", false)
-        }))
+        }
 
     override fun user(text: String): JSONObject = JSONObject().put("role", "user").put("content", text)
 

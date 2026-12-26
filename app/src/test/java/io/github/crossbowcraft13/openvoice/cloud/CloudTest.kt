@@ -33,11 +33,11 @@ class CloudTest {
 
     @Test fun `only models that can hold a conversation with tools are offered`() {
         val list = JSONObject(
-            """{"data":[{"id":"models/gemini-x"},{"id":"text-embedding-3"},{"id":"a/tools","name":"A","supported_parameters":["tools"]},
+            """{"data":[{"id":"models/gemini-x"},{"id":"text-embedding-3"},{"id":"a/tools","name":"A","context_length":200000,"supported_parameters":["tools"]},
             {"id":"b/none","supported_parameters":["seed"]},{"id":"claude-x","display_name":"Claude X"}]}""",
         )
         assertEquals(
-            listOf(CloudModel("gemini-x", "gemini-x"), CloudModel("a/tools", "A"), CloudModel("claude-x", "Claude X")),
+            listOf(CloudModel("gemini-x", "gemini-x"), CloudModel("a/tools", "A", 200_000), CloudModel("claude-x", "Claude X")),
             CloudModels.readModels(list),
         )
     }
