@@ -61,6 +61,7 @@ class OnDeviceTest {
     }
 
     @After fun close() {
+        app.assistant.stopWork()
         app.settings.update { it.copy(wakeWord = false) }
         waitUntil("listening to stop") { app.assistant.phase.value == Phase.OFF }
         AssistantService.inputFactory = ::Microphone
@@ -146,9 +147,12 @@ class OnDeviceTest {
             assertEquals("com.android.settings", automation.rootInActiveWindow?.packageName)
             screenshot("agent-asks")
             // The buttons on the floating bar are what the user would press.
-            val no = automation.windows.mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByText("No") }
-                .first { it.text?.toString() == "No" && it.isClickable }
-            assertTrue(no.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            val no = android.graphics.Rect()
+            waitUntil("the No button", 20) {
+                ScreenControlService.instance!!.windows.mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByText("No") }
+                    .firstOrNull { it.text?.toString() == "No" && it.isClickable }?.getBoundsInScreen(no) != null
+            }
+            shell("input tap ${no.centerX()} ${no.centerY()}")
             runBlocking { job.join() }
 
             assertEquals(null, model.failure)
@@ -208,7 +212,10 @@ class OnDeviceTest {
         app.settings.update { it.copy(agentControl = AgentControl.ASK) }
         runBlocking { repeat(2) { screen.scroll(ScrollDirection.DOWN) } }
         screenshot("phone-control")
-        runBlocking { repeat(3) { screen.scroll(ScrollDirection.UP) } }
+        waitUntil("the cloud section") {
+            (screen.readScreen().any { it == "Set up" }).also { if (!it) runBlocking { screen.scroll(ScrollDirection.UP) } }
+        }
+        SystemClock.sleep(1_000)
         runBlocking { assertTrue(screen.tap("Set up")) }
         waitUntil("the providers") { screen.readScreen().any { it.contains("OpenRouter") } }
         runBlocking { assertTrue(screen.tap("Connect")) }

@@ -159,8 +159,12 @@ class AgentTools(
         val unexplained = label.isEmpty() && about.isBlank()
         val important = unexplained || input.optBoolean("important") || Caution.needsApproval(screen?.app.orEmpty(), label, about)
         if (control == AgentControl.ASK && important) {
-            val button = label.ifEmpty { "the button" }.take(60)
-            if (!hands.approve(if (about.isEmpty()) "Tap \u201c$button\u201d?" else "Tap \u201c$button\u201d? $about")) throw refused()
+            val question = when {
+                unexplained -> "Tap a button that has no name?"
+                label.isEmpty() -> "${about.trimEnd('.')}. Is that okay?"
+                else -> "Tap \u201c${label.take(60)}\u201d? $about".trim()
+            }
+            if (!hands.approve(question)) throw refused()
         }
         hands.step(about.ifEmpty { "Tapping ${label.take(60).ifEmpty { "the screen" }}" })
         val long = input.optBoolean("long")
