@@ -54,8 +54,11 @@ wait_for() {
         if screen | grep -q "$1"; then return 0; fi
         sleep 2
     done
-    echo "The release build never showed: $1"
+    echo "The screen never showed: $1"
     screen
+    adb exec-out screencap -p > "$results/never-showed.png"
+    # What the app, the installer and the activity manager did in the meantime.
+    adb logcat -d | grep -iE 'OpenVoice|PackageInstaller|ActivityTaskManager|AndroidRuntime' | grep -v ' at ' | tail -80 | cut -c1-300
     return 1
 }
 tap() { # Taps the middle of the element with the text $1.
