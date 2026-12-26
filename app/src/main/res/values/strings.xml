@@ -3,7 +3,7 @@
     <string name="screen_control_name">OpenVoice screen control</string>
     <string name="screen_control_description">Lets OpenVoice tap, type, scroll, read and take pictures of your screen when you ask it to. This stays on your phone unless you connect a cloud model and turn on phone control. Then what is on the screen is sent to that model while it works for you.</string>
     <string name="channel_listening">Listening</string>
-    <string name="notification_waiting">Say \u201cHey OpenVoice\u201d</string>
+    <string name="notification_waiting">Say \u201c%1$s\u201d</string>
     <string name="notification_listening">Listening\u2026</string>
     <string name="notification_thinking">Working on it\u2026</string>
     <string name="notification_speaking">Replying\u2026</string>

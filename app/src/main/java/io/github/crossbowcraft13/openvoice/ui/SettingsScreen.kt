@@ -65,10 +65,13 @@ fun SettingsScreen(app: OpenVoiceApp, access: Access, onBack: () -> Unit, onOpen
     Page("Settings", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Heading("Listening")
-            Toggle("\u201cHey OpenVoice\u201d", "Listens for these words in the background. Uses some battery.", preferences.wakeWord) { on ->
+            Toggle("Wake words", "Listens in the background until you say one. Uses some battery.", preferences.wakeWord) { on ->
                 app.settings.update { it.copy(wakeWord = on) }
             }
             if (preferences.wakeWord) {
+                WakeWords(preferences.wakePhrases, canTry = access.microphone) { change ->
+                    app.settings.update { it.copy(wakePhrases = change(it.wakePhrases)) }
+                }
                 Text("How easily it wakes", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     WakeSensitivity.entries.forEachIndexed { i, choice ->

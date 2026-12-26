@@ -138,14 +138,4 @@ class CommandParserTest {
         check("Yes.", Yes); check("yeah", Yes); check("send it", Yes)
         check("No.", No); check("cancel", No); check("never mind", No)
     }
-
-    @Test fun stripsWakePhraseTails() {
-        for (heard in listOf(
-            "One voice, what time is it?", "And boys, what time is it?", "Voice. What time is it?", "Open voice. What time is it?",
-            "Invoice, what time is it?", "Ben Voice, what time is it?", "Hey OpenVoice, what time is it?", "The voice, what time is it?", "Is, what time is it?", "Is what time is it?",
-            "What time is it?",
-        )) assertEquals(heard, listOf(TellTime), CommandParser.parse(CommandParser.stripWakePhrase(heard)))
-        assertTrue(CommandParser.stripWakePhrase("Hey open voice.").isEmpty())
-        assertEquals("open invoices", CommandParser.stripWakePhrase("open invoices"))
-    }
 }

@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.crossbowcraft13.openvoice"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20000
-        versionName = "2.0.0"
+        versionCode = 20100
+        versionName = "2.1.0"
         // -PnextVersion=true builds a newer version, to try updating to it.
         if (project.hasProperty("nextVersion")) {
             versionCode = 990000
@@ -180,8 +180,8 @@ abstract class FetchSpeechModels @Inject constructor(
                 else -> unpack(file, root.resolve("asr")) { name -> name.takeIf { it.endsWith(".ort") || it == "tokens.txt" } }
             }
         }
-        // "HEY OPEN VOICE" in the subword units of the wake model.
-        root.resolve("wake/keywords.txt").writeText("▁HE Y ▁O P EN ▁ VO IC E @HEY_OPENVOICE\n")
+        // The wake model insists on this file. The app passes the user's own phrases when it starts listening.
+        root.resolve("wake/keywords.txt").writeText("\n")
     }
 
     private fun unpack(archive: File, into: File, rename: (String) -> String?) {
