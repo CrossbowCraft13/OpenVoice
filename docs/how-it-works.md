@@ -88,6 +88,14 @@ To add a provider that speaks the OpenAI format, add a line to `Provider`.
 - While the phone is locked, a model only gets what was said to the locked phone in the last ten minutes.
 - What OpenVoice reads out from another app's screen, and its reply when it forgets something, are never saved or sent on with the chat.
 
+## The look
+
+- `Theme.kt` holds a `Palette` for each theme. Everything else, Material's colours included, is worked out from it. `PaletteTest` checks that text stays readable. To add a theme, add a name to `AppTheme` and a palette.
+- `Modifier.glass` draws a surface. With liquid glass on, it redraws the background behind itself, blurred and bent at the edge. Bending needs Android 13 and blur needs Android 12. Older versions are only see-through.
+- `OrbView` draws the assistant on the JARVIS dashboard with the shader in `res/raw/orb.glsl`, on its own thread. `OrbMotion` turns the phase and the loudness into movement.
+- While OpenVoice speaks, the loudness comes from `VoiceLevel`, which measures the audio that the speech engine hands over before playing it. The natural voices play their own audio, so `NaturalEngine` measures it as it is written and looks up what is being heard.
+- `ActivityLog` collects requests and the agent's steps for the dashboard. It is kept in memory only.
+
 ## Android rules worth knowing
 
 - The microphone can only start while the app is on screen, so `MainActivity` starts the service.

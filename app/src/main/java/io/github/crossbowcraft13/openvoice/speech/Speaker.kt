@@ -3,6 +3,7 @@ package io.github.crossbowcraft13.openvoice.speech
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -40,6 +41,7 @@ class Speaker(context: Context, private val settings: Settings, private val natu
 
     /** The phone's own English voices that work offline. Empty until its engine has started. */
     val phoneVoices: StateFlow<List<PhoneVoice>> = offlineVoices
+    private val voiceLevel = VoiceLevel()
 
     private val tts: TextToSpeech = TextToSpeech(context) { status ->
         if (status == TextToSpeech.SUCCESS && configure()) engine.value = Engine.READY
@@ -54,15 +56,29 @@ class Speaker(context: Context, private val settings: Settings, private val natu
 
     val isBusy: Boolean get() = pending.value > 0
 
+    /** How loud the voice is right now, from 0 to 1. Null when nothing is playing or the engine doesn't tell. */
+    fun level(): Float? = natural.level() ?: voiceLevel.current()
+
     private fun configure(): Boolean = runCatching {
         tts.setAudioAttributes(attributes)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) = Unit
-            override fun onDone(id: String?) = finished()
+            override fun onBeginSynthesis(id: String, sampleRate: Int, encoding: Int, channels: Int) {
+                val format = when (encoding) {
+                    AudioFormat.ENCODING_PCM_8BIT -> VoiceLevel.Format.PCM_8
+                    AudioFormat.ENCODING_PCM_16BIT -> VoiceLevel.Format.PCM_16
+                    AudioFormat.ENCODING_PCM_FLOAT -> VoiceLevel.Format.PCM_FLOAT
+                    else -> return
+                }
+                voiceLevel.begin(id, sampleRate, format, channels)
+            }
+
+            override fun onAudioAvailable(id: String, sound: ByteArray) = voiceLevel.add(id, sound)
+            override fun onStart(id: String) = voiceLevel.started(id)
+            override fun onDone(id: String) = finished(id)
 
             @Suppress("OVERRIDE_DEPRECATION") // Android still requires this older form.
-            override fun onError(id: String?) = finished()
-            override fun onError(id: String?, code: Int) = finished()
+            override fun onError(id: String) = finished(id)
+            override fun onError(id: String, code: Int) = finished(id)
         })
         val offline = tts.voices.orEmpty().filter {
             it.locale.language == Locale.ENGLISH.language && !it.isNetworkConnectionRequired &&
@@ -78,7 +94,9 @@ class Speaker(context: Context, private val settings: Settings, private val natu
         voice != null
     }.onFailure { Log.w("OpenVoice", "Text to speech is not usable", it) }.getOrDefault(false)
 
-    private fun finished() {
+    /** [id] is null for the natural voices, which measure their own loudness. */
+    private fun finished(id: String? = null) {
+        if (id != null) voiceLevel.finished(id)
         pending.update { (it - 1).coerceAtLeast(0) }
         if (pending.value == 0) audio.abandonAudioFocusRequest(focus)
     }
@@ -110,7 +128,8 @@ class Speaker(context: Context, private val settings: Settings, private val natu
         tts.setPitch(tone.pitch)
         for (part in text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1)) {
             starting()
-            if (tts.speak(part, TextToSpeech.QUEUE_ADD, null, "openvoice-${counter++}") != TextToSpeech.SUCCESS) finished()
+            val id = "openvoice-${counter++}"
+            if (tts.speak(part, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) finished(id)
         }
     }
 
@@ -138,6 +157,7 @@ class Speaker(context: Context, private val settings: Settings, private val natu
         natural.stop()
         if (engine.value == Engine.READY) tts.stop()
         pending.value = 0
+        voiceLevel.clear()
         audio.abandonAudioFocusRequest(focus)
     }
 

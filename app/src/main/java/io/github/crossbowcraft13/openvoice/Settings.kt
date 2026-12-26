@@ -18,6 +18,11 @@ enum class WakeSensitivity(val boost: Float, val threshold: Float) {
 /** What the agent may do on the screen: nothing, anything after checking on important steps, or anything. */
 enum class AgentControl { OFF, ASK, FULL }
 
+/** Colours and background of the whole app. */
+enum class AppTheme(val title: String) {
+    CLASSIC("Classic"), ARC("Arc"), EMBER("Ember"), AURORA("Aurora"), NEBULA("Nebula"), SUNSET("Sunset"),
+}
+
 data class Preferences(
     val setupDone: Boolean = false,
     val wakeWord: Boolean = true,
@@ -38,7 +43,13 @@ data class Preferences(
     val customServer: String? = null,
     val agentControl: AgentControl = AgentControl.OFF,
     val speakSteps: Boolean = true,
-)
+    val jarvis: Boolean = false,
+    val chosenTheme: AppTheme? = null,
+    val glass: Boolean = false,
+) {
+    /** The JARVIS dashboard comes in blue until the user picks something else. */
+    val theme: AppTheme get() = chosenTheme ?: if (jarvis) AppTheme.ARC else AppTheme.CLASSIC
+}
 
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -66,6 +77,9 @@ class Settings(context: Context) {
         customServer = store.getString("customServer", null),
         agentControl = AgentControl.entries.find { it.name == store.getString("agentControl", null) } ?: AgentControl.OFF,
         speakSteps = store.getBoolean("speakSteps", true),
+        jarvis = store.getBoolean("jarvis", false),
+        chosenTheme = AppTheme.entries.find { it.name == store.getString("theme", null) },
+        glass = store.getBoolean("glass", false),
     )
 
     @Synchronized
@@ -89,6 +103,9 @@ class Settings(context: Context) {
             putString("customServer", new.customServer)
             putString("agentControl", new.agentControl.name)
             putBoolean("speakSteps", new.speakSteps)
+            putBoolean("jarvis", new.jarvis)
+            putString("theme", new.chosenTheme?.name)
+            putBoolean("glass", new.glass)
         }
         state.value = new
     }

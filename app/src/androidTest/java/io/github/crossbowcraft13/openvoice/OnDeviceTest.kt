@@ -405,7 +405,20 @@ class OnDeviceTest {
             engine.speak("Good evening. The timer is set for ten minutes.", app.voices.installed!!, NaturalVoice.ATLAS, tone.speed, tone.pitch) {
                 result.complete(it)
             }
-            assertTrue("Nothing was played", runBlocking { withTimeout(120_000) { result.await() } })
+            // The JARVIS dashboard moves with this.
+            var loudest = 0f
+            val played = runBlocking {
+                withTimeout(120_000) {
+                    while (!result.isCompleted) {
+                        loudest = maxOf(loudest, engine.level() ?: 0f)
+                        delay(20)
+                    }
+                    result.await()
+                }
+            }
+            assertTrue("Nothing was played", played)
+            assertTrue("The loudness stayed at $loudest", loudest > 0.1f)
+            assertNull(engine.level())
             val took = SystemClock.elapsedRealtime() - start
             Log.i("OpenVoice", "Natural voice, ${tone.title}: $took ms")
             assertTrue("Finished after $took ms, before the words could be heard", took > 1_500)
@@ -433,6 +446,29 @@ class OnDeviceTest {
         app.settings.update { it.copy(setupDone = false) }
         activity = ActivityScenario.launch(MainActivity::class.java)
         screenshot("setup")
+    }
+
+    @Test fun jarvisShowsTheAssistantAndMoves() {
+        app.settings.update { it.copy(jarvis = true) }
+        ask("What is 15 times 4")
+        screenshot("jarvis")
+        val first = automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+        SystemClock.sleep(1_500)
+        val second = automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+        // The core glows nearly white in the upper middle of the screen, and the threads around it drift.
+        val area = (first.height / 5 until first.height * 3 / 5 step 4).flatMap { y -> (first.width / 4 until first.width * 3 / 4 step 4).map { x -> x to y } }
+        assertTrue("No glowing core", area.any { (x, y) -> android.graphics.Color.luminance(first.getPixel(x, y)) > 0.7f })
+        val moved = area.count { (x, y) -> first.getPixel(x, y) != second.getPixel(x, y) }
+        assertTrue("Only $moved of ${area.size} points changed", moved > area.size / 10)
+        assertEquals(listOf("What is 15 times 4"), app.activityLog.entries.value.map { it.text })
+        app.settings.update { it.copy(chosenTheme = AppTheme.SUNSET, glass = true) }
+        screenshot("jarvis-glass")
+    }
+
+    @Test fun themesLookRight() {
+        ask("What is 15 times 4")
+        app.settings.update { it.copy(chosenTheme = AppTheme.NEBULA, glass = true) }
+        screenshot("home-glass")
     }
 
     @Test fun cloudSettingsLookRight() {

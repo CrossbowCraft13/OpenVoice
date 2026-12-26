@@ -32,6 +32,17 @@ internal class NaturalEngine(private val attributes: AudioAttributes) {
     // Only touched on the maker thread.
     private var tts: OfflineTts? = null
 
+    private class Playing(val track: AudioTrack, val loudness: Loudness)
+
+    @Volatile
+    private var playing: Playing? = null
+
+    /** How loud the voice is right now, from 0 to 1, or null when nothing is playing. */
+    fun level(): Float? = playing?.let { now ->
+        // The track can be released at any moment, on the player thread.
+        runCatching { now.loudness.at(now.track.playbackHeadPosition) }.getOrNull()
+    }
+
     private sealed interface Piece {
         class Audio(val samples: FloatArray, val rate: Int) : Piece
         data object End : Piece
@@ -103,7 +114,11 @@ internal class NaturalEngine(private val attributes: AudioAttributes) {
             while (true) {
                 when (val piece = pieces.take()) {
                     is Piece.Audio -> if (!stopped()) {
-                        val out = track ?: open(piece.rate, pitch).also { track = it }
+                        val out = track ?: open(piece.rate, pitch).also {
+                            track = it
+                            playing = Playing(it, Loudness(it.sampleRate))
+                        }
+                        playing?.loudness?.add(piece.samples)
                         written += write(out, piece.samples, stopped)
                     }
                     Piece.End -> {
@@ -117,6 +132,7 @@ internal class NaturalEngine(private val attributes: AudioAttributes) {
                 }
             }
         } finally {
+            playing = null
             track?.run {
                 pause()
                 flush()
