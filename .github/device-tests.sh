@@ -36,6 +36,8 @@ adb shell dumpsys activity | grep -i mShowDialogs || true
 adb logcat -c || true
 adb shell am instrument -w "$package.debug.test/androidx.test.runner.AndroidJUnitRunner" | tee "$results/tests.txt"
 adb logcat -d > "$results/logcat.txt" || true
+# What the app itself had to say, so that a failure can be understood from the CI log alone.
+grep -E " OpenVoice *:" "$results/logcat.txt" | tail -80 || true
 # Switching to root restarts the connection, whether or not the command reports success.
 adb root || true
 sleep 3

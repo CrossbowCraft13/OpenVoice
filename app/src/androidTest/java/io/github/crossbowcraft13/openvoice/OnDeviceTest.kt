@@ -450,14 +450,23 @@ class OnDeviceTest {
 
     @Test fun jarvisShowsTheAssistantAndMoves() {
         app.settings.update { it.copy(jarvis = true) }
+        val start = SystemClock.elapsedRealtime()
         ask("What is 15 times 4")
-        screenshot("jarvis")
-        val first = automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
-        SystemClock.sleep(1_500)
-        val second = automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+        fun picture() = automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+        var first = picture()
         // The core glows nearly white in the upper middle of the screen, and the threads around it drift.
         val area = (first.height / 5 until first.height * 3 / 5 step 4).flatMap { y -> (first.width / 4 until first.width * 3 / 4 step 4).map { x -> x to y } }
-        assertTrue("No glowing core", area.any { (x, y) -> android.graphics.Color.luminance(first.getPixel(x, y)) > 0.7f })
+        fun brightest() = area.maxOf { (x, y) -> android.graphics.Color.luminance(first.getPixel(x, y)) }
+        // An emulator without a graphics card can take a while to prepare the shader.
+        while (brightest() <= 0.7f && SystemClock.elapsedRealtime() - start < 30_000) {
+            SystemClock.sleep(250)
+            first = picture()
+        }
+        Log.i("OpenVoice", "The assistant showed after ${SystemClock.elapsedRealtime() - start} ms, brightness ${brightest()}")
+        screenshot("jarvis")
+        assertTrue("No glowing core, the brightest point is ${brightest()}", brightest() > 0.7f)
+        SystemClock.sleep(1_500)
+        val second = picture()
         val moved = area.count { (x, y) -> first.getPixel(x, y) != second.getPixel(x, y) }
         assertTrue("Only $moved of ${area.size} points changed", moved > area.size / 10)
         assertEquals(listOf("What is 15 times 4"), app.activityLog.entries.value.map { it.text })
