@@ -286,9 +286,9 @@ class OnDeviceTest {
             withTimeout(1_000) { app.speaker.awaitSilence() }
         }
 
-        click("Settings")
-        click("Voice")
-        waitUntil("the list of voices") { find("Atlas") != null }
+        tap("Settings")
+        tap("Voice")
+        waitUntil("the list of voices") { find { it.text?.toString() == "Atlas" } != null }
         screenshot("voices")
     }
 
@@ -358,17 +358,6 @@ class OnDeviceTest {
         SystemClock.sleep(1_500)
         val folder = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { automation.takeScreenshot()?.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    /** The first thing on the screen with this text or description. */
-    private fun find(text: String) = find { it.text?.toString() == text || it.contentDescription?.toString() == text }
-
-    private fun click(text: String) {
-        waitUntil("$text to click") { find(text) != null }
-        var node = find(text)
-        while (node != null && !node.isClickable) node = node.parent
-        checkNotNull(node) { "$text can't be clicked" }.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        SystemClock.sleep(500)
     }
 
     private fun waitUntil(what: String, seconds: Int = 90, ready: () -> Boolean) {
